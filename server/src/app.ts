@@ -31,7 +31,10 @@ export function buildApp(config: ApiConfig, deps: ApiDependencies = {}): Fastify
 
   app.register(helmet, { crossOriginResourcePolicy: false, contentSecurityPolicy: false });
   app.register(cors, {
-    origin: config.siteOrigin,
+    origin: (origin, callback) => {
+      const allowed = !origin || origin === config.siteOrigin || origin === 'http://127.0.0.1:5173' || origin === 'http://localhost:5173';
+      callback(null, allowed);
+    },
     methods: ['GET', 'POST', 'OPTIONS'],
     allowedHeaders: ['Range', 'Content-Type', 'Authorization'],
     exposedHeaders: ['Content-Range', 'Accept-Ranges', 'Content-Length'],
