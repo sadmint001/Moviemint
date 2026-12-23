@@ -1,0 +1,10 @@
+User-agent: *
+Allow: /
+Disallow: /admin
+Disallow: /profile
+Disallow: /my-list
+Disallow: /login
+Disallow: /signup
+
+# Update this URL to your production domain before deploying.
+Sitemap: https://moviemint.app/sitemap.xml
