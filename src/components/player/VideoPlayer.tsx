@@ -16,7 +16,7 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
-import type { PlaybackSource } from '../../types';
+import type { PlaybackSource, SubtitleTrack } from '../../types';
 import { clamp, cn, formatClock } from '../../lib/format';
 
 interface VideoPlayerProps {
@@ -29,6 +29,7 @@ interface VideoPlayerProps {
   startAt?: number;
   onProgress?: (currentTime: number, duration: number) => void;
   onEnded?: () => void;
+  tracks?: SubtitleTrack[];
 }
 
 const SPEEDS = [0.75, 1, 1.25, 1.5, 2];
@@ -44,6 +45,7 @@ export function VideoPlayer({
   startAt = 0,
   onProgress,
   onEnded,
+  tracks = [],
 }: VideoPlayerProps) {
   const [activeId, setActiveId] = useState(sources[0]?.id ?? '');
   const [failedIds, setFailedIds] = useState<string[]>([]);
@@ -62,6 +64,11 @@ export function VideoPlayer({
   const [controlsVisible, setControlsVisible] = useState(true);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [captionEnabled, setCaptionEnabled] = useState(() => localStorage.getItem('moviemint:captions-enabled') === 'true');
+  const [captionLang, setCaptionLang] = useState(() => localStorage.getItem('moviemint:captions-lang') ?? '');
+  const [captionSize, setCaptionSize] = useState<'sm' | 'md' | 'lg'>(() => (localStorage.getItem('moviemint:captions-size') as 'sm' | 'md' | 'lg') ?? 'md');
+  const [qualityLevels, setQualityLevels] = useState<Array<{ index: number; label: string }>>([]);
+  const [quality, setQuality] = useState(-1);
 
   const videoRef = useRef<HTMLVideoElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -144,6 +151,11 @@ export function VideoPlayer({
           }
           failCurrent('This stream could not be loaded. Trying another source…');
         });
+        hls.on(Hls.Events.MANIFEST_PARSED, () => {
+          const levels = hls?.levels ?? [];
+          setQualityLevels(levels.map((level, index) => ({ index, label: level.height ? `${level.height}p` : `Level ${index + 1}` })));
+        });
+        hls.on(Hls.Events.LEVEL_SWITCHED, (_event, data) => setQuality(data.level));
         hls.loadSource(source.url);
         hls.attachMedia(video);
       } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
@@ -418,7 +430,18 @@ export function VideoPlayer({
           }}
           onError={handleVideoError}
           onClick={togglePlay}
-        />
+        >
+          {tracks.map((track) => (
+            <track
+              key={track.id}
+              kind="captions"
+              src={track.url}
+              srcLang={track.language}
+              label={track.label}
+              onError={() => setError('A caption track could not be loaded.')}
+            />
+          ))}
+        </video>
       )}
 
       {/* Click surface for toggling playback (ignores the iframe case) */}
@@ -689,11 +712,9 @@ export function VideoPlayer({
             ))}
           </div>
 
-          {activeSource.note ? (
-            <p className="mt-3 rounded-xl bg-white/[0.04] px-2.5 py-2 text-[11px] leading-relaxed text-fog-500">
-              {activeSource.note}
-            </p>
-          ) : null}
+          <p className="mt-3 border-t border-white/[0.06] px-2 pt-3 text-[11px] font-semibold uppercase tracking-[0.18em] text-fog-500">Captions</p>
+          {tracks.length === 0 ? <p className="px-2 py-2 text-xs text-fog-500">No captions available</p> : <div className="mt-1 flex flex-wrap gap-1.5 px-1"><button type="button" onClick={() => { setCaptionEnabled(false); localStorage.setItem('moviemint:captions-enabled','false'); }} className={cn('rounded-full px-3 py-1 text-xs font-semibold', !captionEnabled ? 'bg-mint-500 text-ink-950' : 'bg-white/[0.06] text-fog-200')}>Off</button>{tracks.map((track) => <button key={track.id} type="button" onClick={() => { setCaptionEnabled(true); setCaptionLang(track.language); localStorage.setItem('moviemint:captions-enabled','true'); localStorage.setItem('moviemint:captions-lang',track.language); }} className={cn('rounded-full px-3 py-1 text-xs font-semibold', captionEnabled && captionLang === track.language ? 'bg-mint-500 text-ink-950' : 'bg-white/[0.06] text-fog-200')}>{track.label}</button>)}</div>}
+          {qualityLevels.length > 1 ? <><p className="mt-3 border-t border-white/[0.06] px-2 pt-3 text-[11px] font-semibold uppercase tracking-[0.18em] text-fog-500">Quality</p><div className="mt-1 flex flex-wrap gap-1.5 px-1"><button type="button" onClick={() => { setQuality(-1); if(hlsRef.current) hlsRef.current.currentLevel=-1; }} className={cn('rounded-full px-3 py-1 text-xs font-semibold', quality === -1 ? 'bg-mint-500 text-ink-950' : 'bg-white/[0.06] text-fog-200')}>Auto</button>{qualityLevels.map((level) => <button key={level.index} type="button" onClick={() => { setQuality(level.index); if(hlsRef.current) hlsRef.current.currentLevel=level.index; }} className={cn('rounded-full px-3 py-1 text-xs font-semibold', quality === level.index ? 'bg-mint-500 text-ink-950' : 'bg-white/[0.06] text-fog-200')}>{level.label}</button>)}</div></> : null}
         </div>
       ) : null}
 

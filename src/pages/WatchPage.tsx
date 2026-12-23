@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, CheckCircle2, Info, ListPlus, Play } from 'lucide-react';
-import type { Episode, MediaType, Title } from '../types';
+import type { Episode, MediaType, PlaybackSource, SubtitleTrack, Title } from '../types';
 import { getEpisodes, getTitle } from '../lib/catalog';
-import { getSources } from '../lib/playerSources';
+import { fetchPlaybackSources, fetchSubtitleTracks, getDemoSources, getSources } from '../lib/playerSources';
+import { hasBackend } from '../lib/env';
 import { getProgress, progressKey, saveProgress } from '../lib/progress';
 import { track } from '../lib/analytics';
 import { formatRuntime, mediaLabel, usePageTitle, watchHref } from '../lib/format';
@@ -26,6 +27,9 @@ export default function WatchPage() {
   const [episodes, setEpisodes] = useState<Episode[]>([]);
   const [loading, setLoading] = useState(true);
   const [finished, setFinished] = useState(false);
+  const [remoteSources, setRemoteSources] = useState<PlaybackSource[]>([]);
+  const [tracks, setTracks] = useState<SubtitleTrack[]>([]);
+  const [remoteNotice, setRemoteNotice] = useState(false);
   const lastSaveRef = useRef(0);
   const { has, toggle } = useWatchlist();
   const resume = getProgress(type, id, season, episode);
@@ -41,10 +45,27 @@ export default function WatchPage() {
     return () => { active = false; };
   }, [type, id, season, episode]);
 
+  useEffect(() => {
+    if (!hasBackend()) return;
+    let active = true;
+    void Promise.all([
+      fetchPlaybackSources(type, id, season, episode),
+      fetchSubtitleTracks(type, id, season, episode),
+    ]).then(([sources, subtitleTracks]) => {
+      if (!active) return;
+      setRemoteSources(sources ?? []);
+      setTracks(subtitleTracks);
+      setRemoteNotice(!sources);
+    });
+    return () => { active = false; };
+  }, [type, id, season, episode]);
+
   if (loading) return <div className="pt-24"><div className="mx-auto max-w-[1400px] px-4 sm:px-6 lg:px-10"><Skeleton className="aspect-video w-full" /><Skeleton className="mt-6 h-8 w-64" /></div></div>;
   if (!title) return <div className="mx-auto max-w-2xl px-4 pt-28"><EmptyState icon={Info} title="Title unavailable" description="We couldn’t resolve this title for playback." action={<Link to="/browse" className={buttonStyles('secondary')}>Back to Browse</Link>} /></div>;
 
-  const sources = getSources(type, id, season, episode);
+  const sources = remoteSources.length > 0
+    ? [...remoteSources, ...getDemoSources(type, id, season, episode)]
+    : getSources(type, id, season, episode);
   const inList = has(type, id);
   const nextEpisode = (() => {
     if (type !== 'tv' || !title.seasons) return null;
@@ -68,7 +89,7 @@ export default function WatchPage() {
   const subtitle = type === 'tv' ? `Season ${season} · Episode ${episode}` : `${title.year ?? ''}${title.runtime ? ` · ${formatRuntime(title.runtime)}` : ''}`;
   const demo = sources.some((source) => source.id.startsWith('demo-'));
 
-  return <div className="bg-ink-950 pb-16 pt-20 sm:pt-24"><div className="mx-auto max-w-[1400px] px-0 sm:px-6 lg:px-10"><Link to={`/view/${type}/${id}`} className="mx-4 mb-3 inline-flex items-center gap-2 text-sm text-fog-400 hover:text-mint-300 sm:mx-0"><ArrowLeft className="h-4 w-4" />{title.title}</Link><VideoPlayer key={`${type}-${id}-${season ?? 0}-${episode ?? 0}`} sources={sources} title={title.title} subtitle={subtitle} posterUrl={title.backdropUrl ?? title.posterUrl} backHref={`/view/${type}/${id}`} backLabel="Back to title" startAt={resume?.currentTime ?? 0} onProgress={handleProgress} onEnded={() => { setFinished(true); saveProgress({ key: progressKey(type, id, season, episode), type, id, title: title.title, posterUrl: title.posterUrl, season: type === 'tv' ? season : null, episode: type === 'tv' ? episode : null, currentTime: 1, duration: 1, updatedAt: Date.now() }); }} /></div>
+  return <div className="bg-ink-950 pb-16 pt-20 sm:pt-24"><div className="mx-auto max-w-[1400px] px-0 sm:px-6 lg:px-10"><Link to={`/view/${type}/${id}`} className="mx-4 mb-3 inline-flex items-center gap-2 text-sm text-fog-400 hover:text-mint-300 sm:mx-0"><ArrowLeft className="h-4 w-4" />{title.title}</Link><VideoPlayer key={`${type}-${id}-${season ?? 0}-${episode ?? 0}`} sources={sources} title={title.title} subtitle={subtitle} posterUrl={title.backdropUrl ?? title.posterUrl} backHref={`/view/${type}/${id}`} backLabel="Back to title" tracks={tracks} startAt={resume?.currentTime ?? 0} onProgress={handleProgress} onEnded={() => { setFinished(true); saveProgress({ key: progressKey(type, id, season, episode), type, id, title: title.title, posterUrl: title.posterUrl, season: type === 'tv' ? season : null, episode: type === 'tv' ? episode : null, currentTime: 1, duration: 1, updatedAt: Date.now() }); }} /></div>
 
     <div className="mx-auto mt-6 max-w-[1400px] px-4 sm:px-6 lg:px-10"><div className="grid gap-6 lg:grid-cols-[1fr_340px]"><section><div className="flex flex-wrap gap-2"><Badge tone="mint">{mediaLabel(type)}</Badge>{title.year ? <Badge>{title.year}</Badge> : null}<Badge>★ {title.rating.toFixed(1)}</Badge>{demo ? <Badge tone="amber">Demo playback</Badge> : null}</div><h1 className="mt-4 font-display text-2xl font-bold text-white sm:text-3xl">{title.title}</h1><p className="mt-3 max-w-3xl text-sm leading-relaxed text-fog-400">{title.overview}</p><div className="mt-5 flex flex-wrap gap-2"><Link to={`/view/${type}/${id}`} className={buttonStyles('secondary', 'sm')}>More info</Link><Button variant={inList ? 'outline' : 'secondary'} size="sm" onClick={() => void toggle({ type, id, title: title.title, posterUrl: title.posterUrl, year: title.year, rating: title.rating })}><ListPlus className="h-4 w-4" />{inList ? 'In My List' : 'My List'}</Button></div><p className="mt-6 rounded-xl bg-white/[0.03] p-3 text-xs leading-relaxed text-fog-500 ring-1 ring-white/[0.06]">Demo streams are public sample videos for evaluation. Real licensed streams are added through <code>VITE_API_URL</code> and `playerSources.ts`.</p><p className="mt-3 text-xs text-fog-600">Shortcuts: Space/K play · F fullscreen · M mute · ←/→ seek 10s · Esc close settings</p></section>
 

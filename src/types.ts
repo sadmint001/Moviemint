@@ -108,3 +108,11 @@ export interface PlaybackSource {
   quality?: string;
   note?: string;
 }
+
+export interface SubtitleTrack {
+  id: string;
+  label: string;
+  language: string;
+  source: 'local' | 'opensubtitles' | string;
+  url: string;
+}

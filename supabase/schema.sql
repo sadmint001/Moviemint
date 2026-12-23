@@ -25,6 +25,7 @@ for each row execute function public.set_updated_at();
 alter table public.profiles enable row level security;
 create policy "Profiles are viewable by owner" on public.profiles for select using (auth.uid() = id);
 create policy "Profiles are insertable by owner" on public.profiles for insert with check (auth.uid() = id);
+create policy "Profiles are editable by owner" on public.profiles for update to authenticated using (auth.uid() = id) with check (auth.uid() = id);
 create policy "Profiles are editable by owner" on public.profiles for update using (auth.uid() = id) with check (auth.uid() = id);
 
 create or replace function public.handle_new_auth_user()
@@ -105,7 +106,8 @@ create table if not exists public.watch_party_participants (
 );
 alter table public.watch_party_participants enable row level security;
 create policy "Party participants public read" on public.watch_party_participants for select to anon, authenticated using (true);
-create policy "Party participants insert" on public.watch_party_participants for insert to anon, authenticated with check (true);
+create policy "Party participants insert" on public.watch_party_participants for insert to anon, authenticated
+with check ((auth.uid() is not null and user_id = auth.uid()) or (auth.uid() is null and guest_key is not null and char_length(guest_key) between 8 and 128));
 create policy "Party participants delete self" on public.watch_party_participants for delete to authenticated using (auth.uid() = user_id);
 
 create table if not exists public.watch_party_messages (
@@ -119,7 +121,8 @@ create table if not exists public.watch_party_messages (
 create index if not exists party_messages_idx on public.watch_party_messages(party_id, created_at);
 alter table public.watch_party_messages enable row level security;
 create policy "Party messages public read" on public.watch_party_messages for select to anon, authenticated using (true);
-create policy "Party messages insert" on public.watch_party_messages for insert to anon, authenticated with check (true);
+create policy "Party messages insert" on public.watch_party_messages for insert to anon, authenticated
+with check ((auth.uid() is not null and user_id = auth.uid()) or (auth.uid() is null and guest_name is not null and char_length(guest_name) <= 60));
 
 create table if not exists public.notifications (
   id uuid primary key default gen_random_uuid(),
@@ -186,3 +189,55 @@ create policy "Published custom content public read" on public.custom_content fo
 -- upsert_watch_progress(...)
 -- rotate analytics/export through a server-side service role only.
 -- Cache tables are server-maintained; browser clients have read-only public access.
+
+-- Idempotent security hardening for deployed projects.
+create or replace function public.is_admin()
+returns boolean language sql stable security definer set search_path = public
+as $$ select coalesce((select p.is_admin from public.profiles p where p.id = auth.uid()), false); $$;
+
+-- Idempotent security hardening for deployed projects.
+create or replace function public.is_admin()
+returns boolean language sql stable security definer set search_path = public
+as $$ select coalesce((select p.is_admin from public.profiles p where p.id = auth.uid()), false); $$;
+
+drop policy if exists "Profiles are editable by owner" on public.profiles;
+create policy "Profiles are editable by owner" on public.profiles for update to authenticated using (auth.uid() = id) with check (auth.uid() = id);
+
+alter table public.analytics_events drop constraint if exists analytics_event_name_length;
+alter table public.analytics_events add constraint analytics_event_name_length check (char_length(event_name) between 1 and 64);
+alter table public.analytics_events drop constraint if exists analytics_properties_size;
+alter table public.analytics_events add constraint analytics_properties_size check (pg_column_size(properties) < 4096);
+
+alter table public.contact_messages drop constraint if exists contact_message_name_length;
+alter table public.contact_messages add constraint contact_message_name_length check (name is null or char_length(name) <= 120);
+alter table public.contact_messages drop constraint if exists contact_message_email_length;
+alter table public.contact_messages add constraint contact_message_email_length check (email is null or char_length(email) <= 254);
+alter table public.contact_messages drop constraint if exists contact_message_body_length;
+alter table public.contact_messages add constraint contact_message_body_length check (char_length(message) between 1 and 5000);
+
+drop policy if exists "Contact admin select" on public.contact_messages;
+create policy "Contact admin select" on public.contact_messages for select to authenticated using (public.is_admin());
+drop policy if exists "Contact admin update" on public.contact_messages;
+create policy "Contact admin update" on public.contact_messages for update to authenticated using (public.is_admin()) with check (public.is_admin());
+drop policy if exists "Contact admin delete" on public.contact_messages;
+create policy "Contact admin delete" on public.contact_messages for delete to authenticated using (public.is_admin());
+
+alter table public.watch_party_messages drop constraint if exists party_message_length;
+alter table public.watch_party_messages add constraint party_message_length check (char_length(message) between 1 and 500);
+alter table public.watch_party_messages drop constraint if exists party_guest_name_length;
+alter table public.watch_party_messages add constraint party_guest_name_length check (guest_name is null or char_length(guest_name) <= 60);
+
+drop policy if exists "Party participants insert" on public.watch_party_participants;
+create policy "Party participants insert" on public.watch_party_participants for insert to anon, authenticated
+with check ((auth.uid() is not null and user_id = auth.uid()) or (auth.uid() is null and guest_key is not null and char_length(guest_key) between 8 and 128));
+drop policy if exists "Party messages insert" on public.watch_party_messages;
+create policy "Party messages insert" on public.watch_party_messages for insert to anon, authenticated
+with check ((auth.uid() is not null and user_id = auth.uid()) or (auth.uid() is null and guest_name is not null and char_length(guest_name) <= 60));
+
+-- Cache/custom table writes are admin-only; public reads remain for cache and published custom content.
+drop policy if exists "Custom content admin insert" on public.custom_content;
+create policy "Custom content admin insert" on public.custom_content for insert to authenticated with check (public.is_admin());
+drop policy if exists "Custom content admin update" on public.custom_content;
+create policy "Custom content admin update" on public.custom_content for update to authenticated using (public.is_admin()) with check (public.is_admin());
+drop policy if exists "Custom content admin delete" on public.custom_content;
+create policy "Custom content admin delete" on public.custom_content for delete to authenticated using (public.is_admin());

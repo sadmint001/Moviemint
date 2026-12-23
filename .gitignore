@@ -11,3 +11,7 @@ Thumbs.db
 .vscode/*
 !.vscode/extensions.json
 *.tsbuildinfo
+server/config/playback.sources.json
+server/.env
+server/.env.*
+!server/.env.example
