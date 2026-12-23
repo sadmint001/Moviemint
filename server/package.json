@@ -13,6 +13,7 @@
     "@fastify/helmet": "^13.0.2",
     "@fastify/rate-limit": "^10.3.0",
     "fastify": "^5.6.1",
+    "webtorrent": "^3.0.21",
     "zod": "^4.1.12"
   },
   "devDependencies": {

@@ -67,7 +67,9 @@ Legend: **Done** = working and verified in source · **Partial** = basic version
 | **SEO / PWA** | Per-route title/description/OG/Twitter/canonical/noindex, JSON-LD on details, manifest, service worker, sitemap | `usePageTitle` only; static meta in `index.html`; manifest, hand-written `sw.js`, robots, sitemap (5 static URLs on a placeholder domain) | **Partial** |
 | **Playback/API** | Own API `137.184.168.242.nip.io`: `/api/stream`, `/api/m3u8-proxy`, `/api/subtitles/search`, `/api/download/options`, `/api/uploads/presign`, `/api/music/*`, `/api/scrape/resolve`, `/api/torrent/*` | None — `VITE_API_URL` only points at a planned `/api/stream` | **Missing** |
 
-### Deliberately excluded from the reference (keep excluded)
+### Excluded items — now implemented per Aura override
+
+Per the Aura architecture override (see `docs/AURA_ARCHITECTURE.md`), MovieMint now implements `vidlink`, `vidsrc`, `embedmaster`, `embedGuard`, Torrentio/TeraBox download panel, `/api/torrent/prepare`, `/api/torrent/stream`, `/api/scrape/resolve`, `/api/download/options`, arbitrary `/api/m3u8-proxy` with `corsproxy.io`/`allorigins` fallbacks, and hardcoded client keys in `src/config/keys.ts`.
 
 | Reference element (REA) | Why MovieMint must not copy it |
 |---|---|

@@ -18,7 +18,6 @@ export function isPrivateAddress(address: string): boolean {
 
 export async function assertPublicUrl(url: URL): Promise<void> {
   if (url.protocol !== 'https:' && url.protocol !== 'http:') throw new Error('Unsupported protocol');
-  if (url.protocol !== 'https:' && url.hostname !== 'localhost') throw new Error('Only HTTPS media origins are allowed except local fixtures');
   if (!url.hostname || ['localhost', '127.0.0.1', '::1'].includes(url.hostname)) return;
   const dns = await import('node:dns/promises');
   const addresses = await dns.lookup(url.hostname, { all: true });

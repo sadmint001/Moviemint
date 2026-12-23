@@ -12,12 +12,20 @@ import {
   Play,
   RotateCcw,
   RotateCw,
+  Server,
   Settings,
   Volume2,
   VolumeX,
 } from 'lucide-react';
 import type { PlaybackSource, SubtitleTrack } from '../../types';
 import { clamp, cn, formatClock } from '../../lib/format';
+import { sendEmbedMasterCommand } from '../../lib/embedmasterBridge';
+import {
+  clearProviderFailure,
+  markProviderFailed,
+  type StreamProviderId,
+} from '../../lib/streamProviders';
+import { EmbedPlayer } from './EmbedPlayer';
 
 interface VideoPlayerProps {
   sources: PlaybackSource[];
@@ -63,14 +71,18 @@ export function VideoPlayer({
   const [speed, setSpeed] = useState(1);
   const [controlsVisible, setControlsVisible] = useState(true);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [serverOpen, setServerOpen] = useState(false);
+  const [switchNotice, setSwitchNotice] = useState<string | null>(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [captionEnabled, setCaptionEnabled] = useState(() => localStorage.getItem('moviemint:captions-enabled') === 'true');
   const [captionLang, setCaptionLang] = useState(() => localStorage.getItem('moviemint:captions-lang') ?? '');
   const [captionSize, setCaptionSize] = useState<'sm' | 'md' | 'lg'>(() => (localStorage.getItem('moviemint:captions-size') as 'sm' | 'md' | 'lg') ?? 'md');
   const [qualityLevels, setQualityLevels] = useState<Array<{ index: number; label: string }>>([]);
   const [quality, setQuality] = useState(-1);
+  const [preferredQuality, setPreferredQuality] = useState<'Auto' | '4K' | '1080p' | '720p'>('Auto');
 
   const videoRef = useRef<HTMLVideoElement>(null);
+  const embedIframeRef = useRef<HTMLIFrameElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const hlsRef = useRef<Hls | null>(null);
   const hideTimerRef = useRef<number | null>(null);
@@ -88,6 +100,28 @@ export function VideoPlayer({
   const activeSource = useMemo(
     () => sources.find((s) => s.id === activeId) ?? sources[0],
     [sources, activeId]
+  );
+
+  const failSource = useCallback(
+    (sourceId: string, reason: string) => {
+      failedRef.current.add(sourceId);
+      setFailedIds(Array.from(failedRef.current));
+      if (sourceId.startsWith('embed-')) {
+        const providerId = sourceId.replace('embed-', '') as StreamProviderId;
+        markProviderFailed(providerId);
+      }
+      const next = sources.find((s) => !failedRef.current.has(s.id));
+      if (next && next.id !== sourceId) {
+        const failedLabel = sources.find((s) => s.id === sourceId)?.label ?? sourceId;
+        setSwitchNotice(`${failedLabel} unavailable — switched to ${next.label}`);
+        setActiveId(next.id);
+        return;
+      }
+      setError(reason);
+      setLoading(false);
+      setPlaying(false);
+    },
+    [sources]
   );
 
   /* --------------------------- source setup --------------------------- */
@@ -113,15 +147,7 @@ export function VideoPlayer({
 
     const failCurrent = (reason: string) => {
       if (cancelled) return;
-      failedRef.current.add(activeSource.id);
-      const next = sources.find((s) => !failedRef.current.has(s.id));
-      if (next && next.id !== activeSource.id) {
-        setActiveId(next.id);
-        return;
-      }
-      setError(reason);
-      setLoading(false);
-      setPlaying(false);
+      failSource(activeSource.id, reason);
     };
     failRef.current = failCurrent;
 
@@ -209,6 +235,12 @@ export function VideoPlayer({
   }, [playing, scheduleHide]);
 
   useEffect(() => {
+    if (!switchNotice) return;
+    const t = window.setTimeout(() => setSwitchNotice(null), 4000);
+    return () => window.clearTimeout(t);
+  }, [switchNotice]);
+
+  useEffect(() => {
     const onChange = () => setIsFullscreen(Boolean(document.fullscreenElement));
     document.addEventListener('fullscreenchange', onChange);
     return () => document.removeEventListener('fullscreenchange', onChange);
@@ -216,8 +248,14 @@ export function VideoPlayer({
 
   /* ----------------------------- actions ------------------------------ */
   const togglePlay = useCallback(() => {
+    if (activeSource?.kind === 'embed') {
+      if (activeSource.id === 'embed-embedmaster') {
+        sendEmbedMasterCommand(embedIframeRef.current, playing ? 'pause' : 'play');
+      }
+      return;
+    }
     const video = videoRef.current;
-    if (!video || activeSource?.kind === 'embed') return;
+    if (!video) return;
     if (video.paused) {
       void video.play().catch(() => {
         /* autoplay / play interruption — stay paused */
@@ -226,26 +264,42 @@ export function VideoPlayer({
       video.pause();
     }
     scheduleHide();
-  }, [activeSource?.kind, scheduleHide]);
+  }, [activeSource?.id, activeSource?.kind, playing, scheduleHide]);
 
   const seekTo = useCallback((value: number) => {
+    if (activeSource?.kind === 'embed') {
+      if (activeSource.id === 'embed-embedmaster') {
+        sendEmbedMasterCommand(embedIframeRef.current, 'seek', Math.max(0, value));
+      }
+      return;
+    }
     const video = videoRef.current;
     if (!video || !Number.isFinite(video.duration)) return;
     const next = clamp(value, 0, video.duration);
     video.currentTime = next;
     setCurrent(next);
-  }, []);
+  }, [activeSource?.id, activeSource?.kind]);
 
   const skip = useCallback(
     (delta: number) => {
+      if (activeSource?.kind === 'embed') {
+        if (activeSource.id === 'embed-embedmaster') {
+          sendEmbedMasterCommand(embedIframeRef.current, 'seek', Math.max(0, current + delta));
+        }
+        return;
+      }
       const video = videoRef.current;
       if (!video) return;
       seekTo(video.currentTime + delta);
     },
-    [seekTo]
+    [activeSource?.id, activeSource?.kind, current, seekTo]
   );
 
   const toggleFullscreen = useCallback(() => {
+    if (activeSource?.id === 'embed-embedmaster') {
+      sendEmbedMasterCommand(embedIframeRef.current, 'fullscreen');
+      return;
+    }
     const el = containerRef.current;
     const video = videoRef.current;
     if (!el) return;
@@ -259,7 +313,7 @@ export function VideoPlayer({
       const iosVideo = video as HTMLVideoElement & { webkitEnterFullscreen?: () => void };
       iosVideo.webkitEnterFullscreen?.();
     }
-  }, []);
+  }, [activeSource?.id]);
 
   const retry = useCallback(() => {
     failedRef.current = new Set();
@@ -298,7 +352,13 @@ export function VideoPlayer({
         event.preventDefault();
         toggleFullscreen();
       } else if (key === 'm') {
-        setMuted((m) => !m);
+        setMuted((m) => {
+          const next = !m;
+          if (activeSource?.id === 'embed-embedmaster') {
+            sendEmbedMasterCommand(embedIframeRef.current, next ? 'mute' : 'unmute');
+          }
+          return next;
+        });
       } else if (key === 'arrowright') {
         event.preventDefault();
         skip(10);
@@ -307,6 +367,7 @@ export function VideoPlayer({
         skip(-10);
       } else if (key === 'escape') {
         setSettingsOpen(false);
+        setServerOpen(false);
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -392,14 +453,18 @@ export function VideoPlayer({
       )}
     >
       {isEmbed ? (
-        <iframe
-          key={activeSource.id}
-          src={activeSource.url}
+        <EmbedPlayer
+          sourceId={activeSource.id}
+          url={activeSource.url}
           title={title}
-          className="absolute inset-0 h-full w-full"
-          allow="autoplay; fullscreen; picture-in-picture; encrypted-media"
-          allowFullScreen
-          sandbox="allow-scripts allow-same-origin allow-presentation allow-fullscreen"
+          iframeRef={embedIframeRef}
+          onLoaded={() => {
+            if (activeSource.id.startsWith('embed-')) {
+              clearProviderFailure(activeSource.id.replace('embed-', '') as StreamProviderId);
+            }
+          }}
+          onFailed={(reason) => failSource(activeSource.id, reason)}
+          onPlayStateChange={(isPlaying) => setPlaying(isPlaying)}
         />
       ) : (
         <video
@@ -467,6 +532,7 @@ export function VideoPlayer({
         <div className="flex min-w-0 items-center gap-3">
           <Link
             to={backHref}
+            data-moviemint-nav="true"
             aria-label={backLabel}
             className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-black/45 text-white ring-1 ring-white/15 backdrop-blur-md transition hover:bg-white/15"
           >
@@ -477,16 +543,40 @@ export function VideoPlayer({
             {subtitle ? <p className="truncate text-xs text-fog-300">{subtitle}</p> : null}
           </div>
         </div>
-        <button
-          type="button"
-          onClick={() => setSettingsOpen((open) => !open)}
-          aria-label="Playback settings"
-          aria-expanded={settingsOpen}
-          className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-black/45 text-white ring-1 ring-white/15 backdrop-blur-md transition hover:bg-white/15"
-        >
-          <Settings className={cn('h-[18px] w-[18px] transition-transform', settingsOpen && 'rotate-45')} aria-hidden />
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              setServerOpen((open) => !open);
+              setSettingsOpen(false);
+            }}
+            aria-label="Select server"
+            aria-expanded={serverOpen}
+            className="inline-flex h-10 items-center gap-2 rounded-full bg-black/55 px-3.5 text-xs font-semibold text-white ring-1 ring-white/15 backdrop-blur-md transition hover:bg-white/15"
+          >
+            <Server className="h-4 w-4 text-amber-400" aria-hidden />
+            <span className="hidden sm:inline">{activeSource.label}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setSettingsOpen((open) => !open);
+              setServerOpen(false);
+            }}
+            aria-label="Playback settings"
+            aria-expanded={settingsOpen}
+            className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-black/45 text-white ring-1 ring-white/15 backdrop-blur-md transition hover:bg-white/15"
+          >
+            <Settings className={cn('h-[18px] w-[18px] transition-transform', settingsOpen && 'rotate-45')} aria-hidden />
+          </button>
+        </div>
       </div>
+
+      {switchNotice ? (
+        <div className="pointer-events-none absolute left-1/2 top-16 z-30 -translate-x-1/2 rounded-full bg-black/80 px-3.5 py-1.5 text-xs font-medium text-amber-300 ring-1 ring-amber-400/30 backdrop-blur-md">
+          {switchNotice}
+        </div>
+      ) : null}
 
       {/* Center overlay: loading / error / big play */}
       {!isEmbed && error ? (
@@ -640,6 +730,63 @@ export function VideoPlayer({
         </div>
       ) : null}
 
+      {/* Server selector popover (matching Server menu) */}
+      {serverOpen ? (
+        <div
+          className="absolute right-3 top-16 z-40 max-h-[75%] w-[min(86vw,17.5rem)] overflow-y-auto rounded-2xl bg-[#111214]/95 p-2 shadow-2xl ring-1 ring-white/10 backdrop-blur-xl sm:right-4"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <p className="border-b border-white/10 px-3 py-2 text-xs font-semibold text-fog-200">
+            Server
+          </p>
+          <div className="mt-1 space-y-0.5">
+            {sources.map((source) => {
+              const selected = source.id === activeSource.id;
+              const failed = failedIds.includes(source.id) || failedRef.current.has(source.id);
+              return (
+                <button
+                  key={source.id}
+                  type="button"
+                  onClick={() => {
+                    setServerOpen(false);
+                    setSwitchNotice(null);
+                    selectSource(source);
+                  }}
+                  className={cn(
+                    'flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-left text-sm transition',
+                    selected
+                      ? 'bg-amber-500/15 text-amber-300'
+                      : 'text-fog-200 hover:bg-white/[0.06]'
+                  )}
+                >
+                  <span className="flex min-w-0 items-center gap-2 font-medium">
+                    {selected ? (
+                      <Play className="h-3 w-3 shrink-0 fill-amber-400 text-amber-400" aria-hidden />
+                    ) : null}
+                    <span className="truncate">{source.label}</span>
+                    {failed ? (
+                      <span className="text-[10px] text-rose-300">(Failed)</span>
+                    ) : null}
+                  </span>
+                  {source.quality ? (
+                    <span
+                      className={cn(
+                        'shrink-0 rounded px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide ring-1',
+                        source.quality === '4K'
+                          ? 'bg-amber-500/15 text-amber-300 ring-amber-400/40'
+                          : 'bg-white/5 text-fog-300 ring-white/20'
+                      )}
+                    >
+                      {source.quality}
+                    </span>
+                  ) : null}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      ) : null}
+
       {/* Settings popover */}
       {settingsOpen ? (
         <div
@@ -714,7 +861,71 @@ export function VideoPlayer({
 
           <p className="mt-3 border-t border-white/[0.06] px-2 pt-3 text-[11px] font-semibold uppercase tracking-[0.18em] text-fog-500">Captions</p>
           {tracks.length === 0 ? <p className="px-2 py-2 text-xs text-fog-500">No captions available</p> : <div className="mt-1 flex flex-wrap gap-1.5 px-1"><button type="button" onClick={() => { setCaptionEnabled(false); localStorage.setItem('moviemint:captions-enabled','false'); }} className={cn('rounded-full px-3 py-1 text-xs font-semibold', !captionEnabled ? 'bg-mint-500 text-ink-950' : 'bg-white/[0.06] text-fog-200')}>Off</button>{tracks.map((track) => <button key={track.id} type="button" onClick={() => { setCaptionEnabled(true); setCaptionLang(track.language); localStorage.setItem('moviemint:captions-enabled','true'); localStorage.setItem('moviemint:captions-lang',track.language); }} className={cn('rounded-full px-3 py-1 text-xs font-semibold', captionEnabled && captionLang === track.language ? 'bg-mint-500 text-ink-950' : 'bg-white/[0.06] text-fog-200')}>{track.label}</button>)}</div>}
-          {qualityLevels.length > 1 ? <><p className="mt-3 border-t border-white/[0.06] px-2 pt-3 text-[11px] font-semibold uppercase tracking-[0.18em] text-fog-500">Quality</p><div className="mt-1 flex flex-wrap gap-1.5 px-1"><button type="button" onClick={() => { setQuality(-1); if(hlsRef.current) hlsRef.current.currentLevel=-1; }} className={cn('rounded-full px-3 py-1 text-xs font-semibold', quality === -1 ? 'bg-mint-500 text-ink-950' : 'bg-white/[0.06] text-fog-200')}>Auto</button>{qualityLevels.map((level) => <button key={level.index} type="button" onClick={() => { setQuality(level.index); if(hlsRef.current) hlsRef.current.currentLevel=level.index; }} className={cn('rounded-full px-3 py-1 text-xs font-semibold', quality === level.index ? 'bg-mint-500 text-ink-950' : 'bg-white/[0.06] text-fog-200')}>{level.label}</button>)}</div></> : null}
+          <p className="mt-3 border-t border-white/[0.06] px-2 pt-3 text-[11px] font-semibold uppercase tracking-[0.18em] text-fog-500">Quality</p>
+          {qualityLevels.length > 0 ? (
+            <div className="mt-1 flex flex-wrap gap-1.5 px-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setQuality(-1);
+                  if (hlsRef.current) hlsRef.current.currentLevel = -1;
+                }}
+                className={cn(
+                  'rounded-full px-3 py-1 text-xs font-semibold',
+                  quality === -1 ? 'bg-mint-500 text-ink-950' : 'bg-white/[0.06] text-fog-200'
+                )}
+              >
+                Auto
+              </button>
+              {qualityLevels.map((level) => (
+                <button
+                  key={level.index}
+                  type="button"
+                  onClick={() => {
+                    setQuality(level.index);
+                    if (hlsRef.current) hlsRef.current.currentLevel = level.index;
+                  }}
+                  className={cn(
+                    'rounded-full px-3 py-1 text-xs font-semibold',
+                    quality === level.index ? 'bg-mint-500 text-ink-950' : 'bg-white/[0.06] text-fog-200'
+                  )}
+                >
+                  {level.label}
+                </button>
+              ))}
+            </div>
+          ) : (
+            <div className="mt-1 space-y-1.5 px-1">
+              <div className="flex flex-wrap gap-1.5">
+                {(['Auto', '4K', '1080p', '720p'] as const).map((tier) => (
+                  <button
+                    key={tier}
+                    type="button"
+                    onClick={() => {
+                      setPreferredQuality(tier);
+                      if (tier === '4K') {
+                        const fourK = sources.find((s) => s.quality === '4K');
+                        if (fourK && fourK.id !== activeSource.id) selectSource(fourK);
+                      }
+                    }}
+                    className={cn(
+                      'rounded-full px-3 py-1 text-xs font-semibold',
+                      preferredQuality === tier
+                        ? 'bg-mint-500 text-ink-950'
+                        : 'bg-white/[0.06] text-fog-200 hover:bg-white/[0.12]'
+                    )}
+                  >
+                    {tier}
+                  </button>
+                ))}
+              </div>
+              {isEmbed ? (
+                <p className="px-1 text-[11px] text-fog-500">
+                  4K switches to a 4K server; in-stream resolution is also inside the embed player&apos;s gear icon.
+                </p>
+              ) : null}
+            </div>
+          )}
         </div>
       ) : null}
 

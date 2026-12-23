@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router-dom';
 import { Calendar, Clock, Film, Play, Share2, Star, X } from 'lucide-react';
 import type { Episode, MediaType, Title } from '../types';
 import { getEpisodes, getSimilar, getTitle } from '../lib/catalog';
+import { fetchOmdbRatings, type OmdbRatingData } from '../lib/integrations';
 import { cn, formatDate, formatRuntime, formatVotes, mediaLabel, usePageTitle, watchHref } from '../lib/format';
 import { track } from '../lib/analytics';
 import { useWatchlist } from '../context/WatchlistContext';
@@ -22,6 +23,7 @@ export default function TitlePage() {
   const [similar, setSimilar] = useState<Title[]>([]);
   const [episodes, setEpisodes] = useState<Episode[]>([]);
   const [selectedSeason, setSelectedSeason] = useState(1);
+  const [omdb, setOmdb] = useState<OmdbRatingData | null>(null);
   const [loading, setLoading] = useState(true);
   const [trailerOpen, setTrailerOpen] = useState(false);
   const { has, toggle } = useWatchlist();
@@ -42,7 +44,12 @@ export default function TitlePage() {
           const eps = await getEpisodes('tv', id, firstSeason);
           if (active) setEpisodes(eps);
         }
-        if (item) track('title_view', { title: item.title, type, id });
+        if (item) {
+          track('title_view', { title: item.title, type, id });
+          void fetchOmdbRatings(item.imdbId, item.title).then((data) => {
+            if (active) setOmdb(data);
+          });
+        }
         setLoading(false);
       })
       .catch((error) => { console.error('[title] failed', error); if (active) setLoading(false); });
@@ -84,7 +91,7 @@ export default function TitlePage() {
           <div className="flex w-full flex-col gap-6 md:flex-row md:items-end">
             <div className="hidden h-[320px] w-[214px] shrink-0 overflow-hidden rounded-2xl shadow-2xl shadow-black/50 ring-1 ring-white/10 md:block"><Poster title={title.title} posterUrl={title.posterUrl} type={title.type} year={title.year} /></div>
             <div className="max-w-3xl animate-fade-up">
-              <div className="flex flex-wrap gap-2"><Badge tone="mint">{mediaLabel(title.type)}</Badge>{title.year ? <Badge>{title.year}</Badge> : null}<Badge><Star className="h-3 w-3 fill-current" /> {title.rating.toFixed(1)}{title.voteCount ? ` · ${formatVotes(title.voteCount)} votes` : ''}</Badge></div>
+              <div className="flex flex-wrap gap-2"><Badge tone="mint">{mediaLabel(title.type)}</Badge>{title.year ? <Badge>{title.year}</Badge> : null}<Badge><Star className="h-3 w-3 fill-current" /> {title.rating.toFixed(1)}{title.voteCount ? ` · ${formatVotes(title.voteCount)} votes` : ''}</Badge>{omdb?.imdbRating ? <Badge>IMDb {omdb.imdbRating}</Badge> : null}{omdb?.rottenTomatoes ? <Badge>RT {omdb.rottenTomatoes}</Badge> : null}</div>
               <h1 className="mt-4 font-display text-4xl font-extrabold tracking-tight text-white sm:text-5xl lg:text-6xl">{title.title}</h1>
               {title.tagline ? <p className="mt-2 text-lg text-fog-300">“{title.tagline}”</p> : null}
               <div className="mt-4 flex flex-wrap gap-2">{title.genres.map((genre) => <Link key={genre} to={`/browse?genre=${encodeURIComponent(genre)}`} className="rounded-full border border-white/10 bg-white/[0.04] px-3 py-1 text-xs font-semibold text-fog-200 hover:border-mint-500/40 hover:text-mint-300">{genre}</Link>)}</div>

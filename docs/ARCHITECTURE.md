@@ -1,6 +1,19 @@
-# MovieMint Owned API Architecture
+# MovieMint / Aura API Architecture
 
-## Trust boundary
+> See `docs/AURA_ARCHITECTURE.md` for the full Aura metadata/stream split, embed rotation, `embedGuard`, torrent/scrape endpoints, M3U8 proxy fallbacks, and MovieMint legal-only contrast.
+
+## Endpoints
+
+- `GET /api/health` — service status and source/supabase configuration flags.
+- `GET /api/playback?type=movie|tv&id=<positive>&season=<positive>&episode=<positive>` — returns signed owned playback sources when configured, or `{ sources: [], fallback: 'embed', expiresAt }` when unconfigured.
+- `GET /api/stream` — 302 redirect to the default signed owned source.
+- `GET /api/play/:token` — verifies and streams a configured origin through the API.
+- `GET /api/m3u8-proxy?url=<http|https url>` — proxies arbitrary public HLS playlists and media segments with playlist URI rewriting and `corsproxy.io` / `allorigins` fallbacks.
+- `POST /api/torrent/prepare` — resolves a magnet, torrent URL, info hash, TeraBox URL, or scrape URL into a streamable job.
+- `GET /api/torrent/stream?jobId=<id>` — streams the prepared file with HTTP `Range` support.
+- `POST /api/scrape/resolve` — fetches a page, follows redirects, and extracts direct media/download links.
+- `GET /api/download/options` — queries Torrentio-style index results and returns `{ options: [...] }`.
+- `GET /api/subtitles/search` + `GET /api/subtitles/:id.vtt` — WebVTT tracks with `Access-Control-Allow-Origin: *`.
 
 The browser may contain TMDB and Supabase publishable configuration only. Playback origins,
 signing secrets, Supabase service-role keys, and provider credentials stay in the owned API.

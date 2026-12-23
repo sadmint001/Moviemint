@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Search, SearchX, X } from 'lucide-react';
+import { Search, SearchX, Sparkles, X } from 'lucide-react';
 import type { CatalogResult, Title } from '../types';
 import { browse, search } from '../lib/catalog';
+import { searchByAiMood } from '../lib/integrations';
 import { usePageTitle } from '../lib/format';
 import { PosterCard } from '../components/media/PosterCard';
+import { LiveWidgets } from '../components/widgets/LiveWidgets';
 import { EmptyState } from '../components/ui/EmptyState';
 import { Button } from '../components/ui/Button';
 import { Skeleton } from '../components/ui/Skeleton';
@@ -16,6 +18,8 @@ export default function SearchPage() {
   const [result, setResult] = useState<CatalogResult | null>(null);
   const [popular, setPopular] = useState<Title[]>([]);
   const [loading, setLoading] = useState(false);
+  const [aiMoodLoading, setAiMoodLoading] = useState(false);
+  const [aiMoodTags, setAiMoodTags] = useState<string[]>([]);
   const requestId = useRef(0);
 
   usePageTitle(q ? `Search: ${q}` : 'Search');
@@ -78,7 +82,23 @@ export default function SearchPage() {
 
   const clear = () => {
     setTerm('');
+    setAiMoodTags([]);
     setSearchParams({}, { replace: true });
+  };
+
+  const runAiMoodSearch = async () => {
+    const mood = term.trim() || 'mind-bending sci-fi';
+    setAiMoodLoading(true);
+    try {
+      const keywords = await searchByAiMood(mood);
+      setAiMoodTags(keywords);
+      if (keywords[0]) {
+        setTerm(keywords[0]);
+        setSearchParams({ q: keywords[0] }, { replace: true });
+      }
+    } finally {
+      setAiMoodLoading(false);
+    }
   };
 
   const showPopular = !q;
@@ -128,6 +148,31 @@ export default function SearchPage() {
             </button>
           ) : null}
         </form>
+        <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            onClick={() => void runAiMoodSearch()}
+            disabled={aiMoodLoading}
+          >
+            <Sparkles className="h-4 w-4 text-mint-400" />
+            {aiMoodLoading ? 'Asking AI…' : 'Ask AI Mood Search'}
+          </Button>
+          {aiMoodTags.map((tag) => (
+            <button
+              key={tag}
+              type="button"
+              onClick={() => {
+                setTerm(tag);
+                setSearchParams({ q: tag }, { replace: true });
+              }}
+              className="rounded-full bg-white/[0.06] px-3 py-1 text-xs text-fog-200 hover:bg-mint-500/20 hover:text-mint-200"
+            >
+              {tag}
+            </button>
+          ))}
+        </div>
         {q ? (
           <p className="mt-3 text-sm text-fog-500" aria-live="polite">
             {loading
@@ -185,6 +230,7 @@ export default function SearchPage() {
           </div>
         )}
       </div>
+      <LiveWidgets />
     </div>
   );
 }

@@ -15,3 +15,11 @@ server/config/playback.sources.json
 server/.env
 server/.env.*
 !server/.env.example
+docs/ARCHITECTURE.md
+docs/ARCHITECTURE.md
+docs/AURA_ARCHITECTURE.md
+docs/STAGE2_TMDB_PROMPT.md
+docs/STAGE3_LEGAL_PLAYBACK_PROMPT.md
+docs/REA_STATUS.md
+docs/ARCHITECTURE.md
+docs/REA_STATUS.md
