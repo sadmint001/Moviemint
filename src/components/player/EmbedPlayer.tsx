@@ -12,7 +12,7 @@ interface EmbedPlayerProps {
   onPlayStateChange?: (playing: boolean) => void;
 }
 
-const EMBED_LOAD_TIMEOUT_MS = 8000;
+const EMBED_LOAD_TIMEOUT_MS = 15000;
 
 export function EmbedPlayer({
   sourceId,
@@ -35,6 +35,15 @@ export function EmbedPlayer({
   const onPlayStateRef = useRef(onPlayStateChange);
   onPlayStateRef.current = onPlayStateChange;
 
+  // EmbedMaster forbids sandbox; other ad-heavy embed hosts can be sandboxed
+  // without allow-popups / allow-top-navigation / allow-downloads to stop
+  // automatic redirects and drive-by Opera installer downloads.
+  const isEmbedMaster =
+    sourceId === 'embed-moviejoy' ||
+    sourceId === 'embed-m4uhd' ||
+    sourceId === 'embed-embedmaster' ||
+    url.includes('embedmaster.link');
+
   useEffect(() => {
     const iframe = activeRef.current;
     const container = containerRef.current;
@@ -44,6 +53,7 @@ export function EmbedPlayer({
     const detachGuard = attachEmbedGuard({
       iframe,
       container,
+      enforceNoSandbox: isEmbedMaster,
     });
 
     const timeout = window.setTimeout(() => {
@@ -55,29 +65,14 @@ export function EmbedPlayer({
     const unsubscribeBridge = subscribeEmbedMasterEvents({
       onPlay: () => onPlayStateRef.current?.(true),
       onPause: () => onPlayStateRef.current?.(false),
-      onEvent: (eventName) => {
-        if (/error|unavailable|not.?found/i.test(eventName)) {
-          onFailedRef.current?.(`Server ${sourceId} reported unavailable. Switching automatically…`);
-        }
-      },
     });
 
-    // Listen for generic postMessage error signals from third-party embed players.
+    // Only treat explicit fatal messages from this iframe's window as a server failure.
     const handleProviderMessage = (event: MessageEvent) => {
+      if (event.source !== iframe.contentWindow) return;
       const data = event.data as Record<string, unknown> | null | undefined;
       if (!data || typeof data !== 'object') return;
-      const evt = typeof data.event === 'string' ? data.event : '';
-      const nested =
-        data.data && typeof data.data === 'object'
-          ? (data.data as Record<string, unknown>)
-          : null;
-      const nestedEvt = nested && typeof nested.event === 'string' ? nested.event : '';
-      if (
-        evt === 'error' ||
-        nestedEvt === 'error' ||
-        data.status === 404 ||
-        data.error === 'not_found'
-      ) {
+      if (data.source === 'embedmaster_player' && data.event === 'error') {
         onFailedRef.current?.(`Server ${sourceId} unavailable. Switching automatically…`);
       }
     };
@@ -100,7 +95,12 @@ export function EmbedPlayer({
         title={title}
         className="absolute inset-0 h-full w-full border-0"
         frameBorder={0}
-        allow="autoplay *; fullscreen *; picture-in-picture *; encrypted-media *"
+        referrerPolicy="no-referrer"
+        sandbox={
+          isEmbedMaster
+            ? undefined
+            : 'allow-scripts allow-same-origin allow-forms allow-presentation'
+        }
         allowFullScreen
         onLoad={() => {
           loadedRef.current = true;

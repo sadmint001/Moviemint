@@ -74,7 +74,7 @@ export function getSources(
   imdbId?: string | null,
   subtitles?: SubtitleTrack[]
 ): PlaybackSource[] {
-  const embedSources = buildProviderSources({
+  return buildProviderSources({
     tmdbId: id,
     imdbId,
     type,
@@ -82,7 +82,6 @@ export function getSources(
     episode,
     subtitles: subtitles?.map((t) => ({ url: t.url, label: t.label })),
   });
-  return [...embedSources, ...getDemoSources(type, id, season, episode)];
 }
 
 export type PlaybackResolution =
@@ -114,10 +113,9 @@ export async function resolvePlaybackSources(
     episode,
     subtitles: subtitles?.map((t) => ({ url: t.url, label: t.label })),
   });
-  const demoSources = getDemoSources(type, id, season, episode);
 
   if (!hasBackend()) {
-    return { status: 'ok', sources: [...embedSources, ...demoSources] };
+    return { status: 'ok', sources: embedSources };
   }
 
   const qs = new URLSearchParams({ type, id: String(id) });
@@ -135,7 +133,7 @@ export async function resolvePlaybackSources(
       headers: { Accept: 'application/json' },
     });
     if (!response.ok) {
-      return { status: 'ok', sources: [...embedSources, ...demoSources] };
+      return { status: 'ok', sources: embedSources };
     }
     const payload: unknown = await response.json();
     const rawSources =
@@ -152,9 +150,9 @@ export async function resolvePlaybackSources(
         typeof candidate.url === 'string'
       );
     });
-    return { status: 'ok', sources: [...embedSources, ...ownedSources, ...demoSources] };
+    return { status: 'ok', sources: [...embedSources, ...ownedSources] };
   } catch {
-    return { status: 'ok', sources: [...embedSources, ...demoSources] };
+    return { status: 'ok', sources: embedSources };
   } finally {
     window.clearTimeout(timeout);
   }

@@ -20,6 +20,7 @@
 export interface EmbedGuardOptions {
   iframe: HTMLIFrameElement;
   container: HTMLElement;
+  enforceNoSandbox?: boolean;
   onBlockedPopup?: (url?: string) => void;
 }
 
@@ -40,9 +41,12 @@ export function enforceUnsandboxedIframe(iframe: HTMLIFrameElement): void {
 export function attachEmbedGuard({
   iframe,
   container,
+  enforceNoSandbox = true,
   onBlockedPopup,
 }: EmbedGuardOptions): () => void {
-  enforceUnsandboxedIframe(iframe);
+  if (enforceNoSandbox) {
+    enforceUnsandboxedIframe(iframe);
+  }
 
   // 1. Intercept window.open to block pop-ups from taking over the browser.
   const originalOpen = window.open;
@@ -78,12 +82,16 @@ export function attachEmbedGuard({
 
   // 3. Watch iframe attributes and container DOM for sandbox re-addition or injected warnings.
   const iframeObserver = new MutationObserver(() => {
-    enforceUnsandboxedIframe(iframe);
+    if (enforceNoSandbox) {
+      enforceUnsandboxedIframe(iframe);
+    }
   });
-  iframeObserver.observe(iframe, {
-    attributes: true,
-    attributeFilter: ['sandbox'],
-  });
+  if (enforceNoSandbox) {
+    iframeObserver.observe(iframe, {
+      attributes: true,
+      attributeFilter: ['sandbox'],
+    });
+  }
 
   const suppressWarnings = () => {
     const nodes = container.querySelectorAll<HTMLElement>(AD_WARNING_SELECTOR);

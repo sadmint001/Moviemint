@@ -1,14 +1,18 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Download, ExternalLink, Link2, Loader2, Magnet, Play, RefreshCw } from 'lucide-react';
 import type { MediaType } from '../../types';
 import {
+  getSignedStorageDownloadUrl,
+  matchesDownloadQuality,
   prepareBackendStream,
   resolveTeraBoxLink,
   searchTorrentio,
+  type DownloadQuality,
   type PreparedTorrentJob,
   type ScrapeCandidate,
   type TorrentResult,
 } from '../../lib/downloads';
+import { cn } from '../../lib/format';
 import { Button } from '../ui/Button';
 
 interface DownloadPanelProps {
@@ -21,6 +25,8 @@ interface DownloadPanelProps {
   onPlayDirectUrl?: (url: string, label: string) => void;
 }
 
+const QUALITY_CHIPS: DownloadQuality[] = ['All', '1080p', '720p', '480p'];
+
 export function DownloadPanel({
   type,
   tmdbId,
@@ -30,6 +36,8 @@ export function DownloadPanel({
   episode,
   onPlayDirectUrl,
 }: DownloadPanelProps) {
+  const [selectedQuality, setSelectedQuality] = useState<DownloadQuality>('All');
+  const [signedStorageUrl, setSignedStorageUrl] = useState<string | null>(null);
   const [torrents, setTorrents] = useState<TorrentResult[]>([]);
   const [searching, setSearching] = useState(false);
   const [torrentError, setTorrentError] = useState<string | null>(null);
@@ -44,6 +52,16 @@ export function DownloadPanel({
   const [preparedJob, setPreparedJob] = useState<PreparedTorrentJob | null>(null);
   const [prepareError, setPrepareError] = useState<string | null>(null);
 
+  useEffect(() => {
+    let active = true;
+    void getSignedStorageDownloadUrl(type, tmdbId).then((url) => {
+      if (active) setSignedStorageUrl(url);
+    });
+    return () => {
+      active = false;
+    };
+  }, [type, tmdbId]);
+
   const handleTorrentSearch = async () => {
     setSearching(true);
     setTorrentError(null);
@@ -55,6 +73,13 @@ export function DownloadPanel({
       setTorrentError(err instanceof Error ? err.message : 'Torrentio search failed');
     } finally {
       setSearching(false);
+    }
+  };
+
+  const handleQualityChip = (chip: DownloadQuality) => {
+    setSelectedQuality(chip);
+    if (!searchedOnce && !searching) {
+      void handleTorrentSearch();
     }
   };
 
@@ -94,6 +119,10 @@ export function DownloadPanel({
     }
   };
 
+  const filteredTorrents = torrents.filter((item) =>
+    matchesDownloadQuality(item.name, selectedQuality)
+  );
+
   return (
     <section className="mt-8 rounded-2xl bg-white/[0.03] p-5 ring-1 ring-white/[0.08]">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -120,6 +149,37 @@ export function DownloadPanel({
         </Button>
       </div>
 
+      {/* Quality chips (nf-watch-chip flow) */}
+      <div className="mt-4 flex flex-wrap items-center gap-2">
+        <span className="text-xs text-fog-500">Quality:</span>
+        {QUALITY_CHIPS.map((chip) => (
+          <button
+            key={chip}
+            type="button"
+            onClick={() => handleQualityChip(chip)}
+            className={cn(
+              'nf-watch-chip rounded-full px-3 py-1 text-xs font-semibold transition',
+              selectedQuality === chip
+                ? 'bg-mint-500 text-ink-950'
+                : 'bg-white/[0.06] text-fog-200 hover:bg-white/[0.12]'
+            )}
+          >
+            {chip}
+          </button>
+        ))}
+        {signedStorageUrl ? (
+          <a
+            href={signedStorageUrl}
+            target="_blank"
+            rel="noreferrer"
+            className="ml-auto inline-flex items-center gap-1.5 rounded-full bg-mint-500/15 px-3 py-1 text-xs font-semibold text-mint-300 ring-1 ring-mint-500/30 hover:bg-mint-500/25"
+          >
+            <Download className="h-3.5 w-3.5" />
+            Signed Storage URL
+          </a>
+        ) : null}
+      </div>
+
       {torrentError ? (
         <div className="mt-4 flex items-center justify-between gap-3 rounded-xl bg-rose-500/10 px-4 py-3 text-xs text-rose-300 ring-1 ring-rose-500/20">
           <span>{torrentError}</span>
@@ -129,9 +189,9 @@ export function DownloadPanel({
         </div>
       ) : null}
 
-      {torrents.length > 0 ? (
+      {filteredTorrents.length > 0 ? (
         <div className="mt-4 space-y-2">
-          {torrents.map((item) => (
+          {filteredTorrents.map((item) => (
             <div
               key={item.id}
               className="flex flex-col gap-2 rounded-xl bg-ink-950/60 p-3 ring-1 ring-white/[0.06] sm:flex-row sm:items-center sm:justify-between"
@@ -178,7 +238,9 @@ export function DownloadPanel({
         </div>
       ) : searchedOnce && !searching && !torrentError ? (
         <p className="mt-4 text-xs text-fog-500">
-          No Torrentio index results returned for this title.
+          {torrents.length > 0
+            ? `No results match the ${selectedQuality} quality filter.`
+            : 'No Torrentio index results returned for this title.'}
         </p>
       ) : null}
 

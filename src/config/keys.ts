@@ -6,7 +6,7 @@
 
 export const DEFAULT_API_URL = 'http://137.184.168.242.nip.io';
 
-export const EMBEDMASTER_PLAYER_ID = '';
+export const EMBEDMASTER_PLAYER_ID = 'v2te8u3ixd6g139ui9';
 
 export const AI_MOOD_API_KEY = 'AURA_HARDCODED_AI_MOOD_API_KEY';
 export const OMDB_API_KEY = 'AURA_HARDCODED_OMDB_API_KEY';

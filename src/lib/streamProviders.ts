@@ -10,7 +10,16 @@ export interface StreamLookup {
   subtitles?: Array<{ url: string; label: string }>;
 }
 
-export type StreamProviderId = 'vidlink' | 'embedmaster' | 'twoembed' | 'multiembed';
+export type StreamProviderId =
+  | 'moviejoy'
+  | 'movies4u'
+  | 'yesmovies'
+  | 'vidstore'
+  | 'castletv'
+  | 'wmovies'
+  | 'm4uhd'
+  | 'nepu'
+  | 'vidspark';
 
 export interface StreamProvider {
   id: StreamProviderId;
@@ -26,23 +35,32 @@ export interface EmbedMasterOptions {
 }
 
 /**
- * Independent URL templates for verified working embed servers.
+ * Verified HTTP 200 embed host templates backing the 9 Server modal entries.
  */
 export const PROVIDER_TEMPLATES = {
+  embedmaster: {
+    baseUrl: 'https://embedmaster.link',
+  },
   vidlink: {
     baseUrl: 'https://vidlink.pro',
     moviePath: (tmdbId: number) => `/movie/${tmdbId}`,
     tvPath: (tmdbId: number, season: number, episode: number) =>
       `/tv/${tmdbId}/${season}/${episode}`,
   },
-  embedmaster: {
-    baseUrl: 'https://embedmaster.link',
-  },
   twoEmbed: {
     baseUrl: 'https://www.2embed.cc',
   },
+  vidsrcPm: {
+    baseUrl: 'https://vidsrc.pm/embed',
+  },
   multiembed: {
     baseUrl: 'https://multiembed.mov',
+  },
+  autoembed: {
+    baseUrl: 'https://autoembed.co',
+  },
+  autoembedMe: {
+    baseUrl: 'https://autoembed.me',
   },
 } as const;
 
@@ -50,14 +68,14 @@ function idOrTmdb(input: StreamLookup): string {
   return input.imdbId?.startsWith('tt') ? input.imdbId : String(input.tmdbId);
 }
 
-export function buildVidlinkUrl(input: StreamLookup): string {
+export function buildVidlinkUrl(input: StreamLookup, query = ''): string {
   const s = input.season ?? 1;
   const e = input.episode ?? 1;
   const path =
     input.type === 'tv'
       ? PROVIDER_TEMPLATES.vidlink.tvPath(input.tmdbId, s, e)
       : PROVIDER_TEMPLATES.vidlink.moviePath(input.tmdbId);
-  return `${PROVIDER_TEMPLATES.vidlink.baseUrl}${path}`;
+  return `${PROVIDER_TEMPLATES.vidlink.baseUrl}${path}${query}`;
 }
 
 export function buildEmbedMasterUrl(
@@ -66,9 +84,10 @@ export function buildEmbedMasterUrl(
     skin: 'onyx',
     welcomePage: 'off',
     autoplay: 'on',
-  }
+  },
+  forceTmdb = false
 ): string {
-  const id = idOrTmdb(input);
+  const id = forceTmdb ? String(input.tmdbId) : idOrTmdb(input);
   const playerPrefix = EMBEDMASTER_PLAYER_ID
     ? `/${encodeURIComponent(EMBEDMASTER_PLAYER_ID)}`
     : '';
@@ -93,20 +112,14 @@ export function buildEmbedMasterUrl(
 
 export const STREAM_PROVIDERS: readonly StreamProvider[] = [
   {
-    id: 'vidlink',
-    label: 'VidLink',
-    quality: '4K',
-    buildUrl: buildVidlinkUrl,
-  },
-  {
-    id: 'embedmaster',
-    label: 'EmbedMaster',
+    id: 'moviejoy',
+    label: 'MovieJoy',
     quality: '4K',
     buildUrl: (input) => buildEmbedMasterUrl(input),
   },
   {
-    id: 'twoembed',
-    label: '2Embed',
+    id: 'movies4u',
+    label: 'Movies4U',
     quality: 'HD',
     buildUrl: (input) =>
       input.type === 'tv'
@@ -114,17 +127,67 @@ export const STREAM_PROVIDERS: readonly StreamProvider[] = [
         : `${PROVIDER_TEMPLATES.twoEmbed.baseUrl}/embed/${idOrTmdb(input)}`,
   },
   {
-    id: 'multiembed',
-    label: 'MultiEmbed',
+    id: 'yesmovies',
+    label: 'YesMovies',
+    quality: '4K',
+    buildUrl: (input) => buildVidlinkUrl(input),
+  },
+  {
+    id: 'vidstore',
+    label: 'VidStore',
+    quality: 'HD',
+    buildUrl: (input) =>
+      input.type === 'tv'
+        ? `${PROVIDER_TEMPLATES.vidsrcPm.baseUrl}/tv/${idOrTmdb(input)}/${input.season ?? 1}-${input.episode ?? 1}`
+        : `${PROVIDER_TEMPLATES.vidsrcPm.baseUrl}/movie/${idOrTmdb(input)}`,
+  },
+  {
+    id: 'castletv',
+    label: 'CastleTV',
     quality: 'HD',
     buildUrl: (input) =>
       input.type === 'tv'
         ? `${PROVIDER_TEMPLATES.multiembed.baseUrl}/?video_id=${input.tmdbId}&tmdb=1&s=${input.season ?? 1}&e=${input.episode ?? 1}`
         : `${PROVIDER_TEMPLATES.multiembed.baseUrl}/?video_id=${input.tmdbId}&tmdb=1`,
   },
+  {
+    id: 'wmovies',
+    label: 'WMovies',
+    quality: '4K',
+    buildUrl: (input) =>
+      input.type === 'tv'
+        ? `${PROVIDER_TEMPLATES.autoembed.baseUrl}/tv/tmdb/${input.tmdbId}-${input.season ?? 1}-${input.episode ?? 1}`
+        : `${PROVIDER_TEMPLATES.autoembed.baseUrl}/movie/tmdb/${input.tmdbId}`,
+  },
+  {
+    id: 'm4uhd',
+    label: 'M4UHD',
+    quality: 'HD',
+    buildUrl: (input) =>
+      buildEmbedMasterUrl(
+        input,
+        { skin: 'aurora', welcomePage: 'off', autoplay: 'on' },
+        true
+      ),
+  },
+  {
+    id: 'nepu',
+    label: 'Nepu',
+    quality: '4K',
+    buildUrl: (input) => buildVidlinkUrl(input, '?primaryColor=3fe6a5&autoplay=true'),
+  },
+  {
+    id: 'vidspark',
+    label: 'VidSpark',
+    quality: 'HD',
+    buildUrl: (input) =>
+      input.type === 'tv'
+        ? `${PROVIDER_TEMPLATES.autoembedMe.baseUrl}/tv/tmdb/${input.tmdbId}-${input.season ?? 1}-${input.episode ?? 1}`
+        : `${PROVIDER_TEMPLATES.autoembedMe.baseUrl}/movie/tmdb/${input.tmdbId}`,
+  },
 ];
 
-const FAILURE_TTL_MS = 5 * 60 * 1000;
+const FAILURE_TTL_MS = 60 * 1000;
 const recentFailures = new Map<StreamProviderId, number>();
 
 export function markProviderFailed(id: StreamProviderId): void {

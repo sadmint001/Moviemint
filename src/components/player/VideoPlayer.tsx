@@ -730,59 +730,72 @@ export function VideoPlayer({
         </div>
       ) : null}
 
-      {/* Server selector popover (matching Server menu) */}
+      {/* Server selector modal (2-column grid matching Server UI) */}
       {serverOpen ? (
         <div
-          className="absolute right-3 top-16 z-40 max-h-[75%] w-[min(86vw,17.5rem)] overflow-y-auto rounded-2xl bg-[#111214]/95 p-2 shadow-2xl ring-1 ring-white/10 backdrop-blur-xl sm:right-4"
-          onClick={(e) => e.stopPropagation()}
+          className="absolute inset-0 z-40 flex items-center justify-center bg-black/55 p-4 backdrop-blur-sm"
+          onClick={() => setServerOpen(false)}
         >
-          <p className="border-b border-white/10 px-3 py-2 text-xs font-semibold text-fog-200">
-            Server
-          </p>
-          <div className="mt-1 space-y-0.5">
-            {sources.map((source) => {
-              const selected = source.id === activeSource.id;
-              const failed = failedIds.includes(source.id) || failedRef.current.has(source.id);
-              return (
-                <button
-                  key={source.id}
-                  type="button"
-                  onClick={() => {
-                    setServerOpen(false);
-                    setSwitchNotice(null);
-                    selectSource(source);
-                  }}
-                  className={cn(
-                    'flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-left text-sm transition',
-                    selected
-                      ? 'bg-amber-500/15 text-amber-300'
-                      : 'text-fog-200 hover:bg-white/[0.06]'
-                  )}
-                >
-                  <span className="flex min-w-0 items-center gap-2 font-medium">
-                    {selected ? (
-                      <Play className="h-3 w-3 shrink-0 fill-amber-400 text-amber-400" aria-hidden />
-                    ) : null}
-                    <span className="truncate">{source.label}</span>
-                    {failed ? (
-                      <span className="text-[10px] text-rose-300">(Failed)</span>
-                    ) : null}
-                  </span>
-                  {source.quality ? (
-                    <span
-                      className={cn(
-                        'shrink-0 rounded px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide ring-1',
-                        source.quality === '4K'
-                          ? 'bg-amber-500/15 text-amber-300 ring-amber-400/40'
-                          : 'bg-white/5 text-fog-300 ring-white/20'
-                      )}
-                    >
-                      {source.quality}
+          <div
+            className="w-full max-w-[460px] rounded-2xl bg-[#0b1b17]/95 p-5 shadow-2xl ring-1 ring-white/15 backdrop-blur-xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="mb-4 flex items-center justify-between">
+              <p className="font-display text-base font-semibold text-white">Server</p>
+              <button
+                type="button"
+                onClick={() => setServerOpen(false)}
+                aria-label="Close server menu"
+                className="grid h-8 w-8 place-items-center rounded-full bg-white/[0.06] text-fog-300 transition hover:bg-white/15 hover:text-white"
+              >
+                ✕
+              </button>
+            </div>
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+              {sources.map((source) => {
+                const selected = source.id === activeSource.id;
+                const failed = failedIds.includes(source.id) || failedRef.current.has(source.id);
+                return (
+                  <button
+                    key={source.id}
+                    type="button"
+                    onClick={() => {
+                      setServerOpen(false);
+                      setSwitchNotice(null);
+                      selectSource(source);
+                    }}
+                    className={cn(
+                      'flex items-center justify-between gap-2 rounded-xl px-3.5 py-2.5 text-left text-sm transition ring-1',
+                      selected
+                        ? 'bg-mint-500/15 text-white ring-mint-400/70'
+                        : 'bg-white/[0.04] text-fog-200 ring-white/10 hover:bg-white/[0.09]'
+                    )}
+                  >
+                    <span className="flex min-w-0 items-center gap-2 font-medium">
+                      {selected ? (
+                        <Play className="h-3 w-3 shrink-0 fill-mint-400 text-mint-400" aria-hidden />
+                      ) : null}
+                      <span className="truncate">{source.label}</span>
+                      {failed ? (
+                        <span className="text-[10px] text-rose-300">(Failed)</span>
+                      ) : null}
                     </span>
-                  ) : null}
-                </button>
-              );
-            })}
+                    {source.quality ? (
+                      <span
+                        className={cn(
+                          'shrink-0 rounded px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide ring-1',
+                          source.quality === '4K'
+                            ? 'bg-amber-500/15 text-amber-300 ring-amber-400/60'
+                            : 'bg-white/10 text-fog-200 ring-white/30'
+                        )}
+                      >
+                        {source.quality}
+                      </span>
+                    ) : null}
+                  </button>
+                );
+              })}
+            </div>
           </div>
         </div>
       ) : null}

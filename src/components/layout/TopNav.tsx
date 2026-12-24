@@ -18,9 +18,12 @@ import { buttonStyles } from '../ui/Button';
 
 const NAV_LINKS = [
   { to: '/', label: 'Home', end: true },
+  { to: '/series', label: 'TV Shows' },
   { to: '/movies', label: 'Movies' },
-  { to: '/series', label: 'Series' },
-  { to: '/browse', label: 'Browse' },
+  { to: '/categories', label: 'Categories' },
+  { to: '/browse?sort=newest', label: 'New & Popular' },
+  { to: '/live-tv', label: 'Live TV' },
+  { to: '/sports', label: 'Sports' },
   { to: '/my-list', label: 'My List' },
 ];
 

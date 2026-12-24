@@ -286,3 +286,68 @@ test('subtitles search and fixture route return wildcard CORS', async () => {
   assert.match(subtitle.headers['content-type'] as string, /text\/vtt/);
   await server.close();
 });
+
+test('sports events proxy aggregates ESPN and TheSportsDB without CORS failure', async () => {
+  const mockFetch: typeof globalThis.fetch = async (input) => {
+    const url = typeof input === 'string' ? input : input.toString();
+    if (url.includes('site.api.espn.com')) {
+      return new Response(
+        JSON.stringify({
+          leagues: [{ name: 'Premier League' }],
+          events: [
+            {
+              id: 'espn-101',
+              name: 'Arsenal at Chelsea',
+              date: '2026-12-24T15:00:00Z',
+              status: { type: { state: 'in', shortDetail: '62\'' } },
+              competitions: [
+                {
+                  competitors: [
+                    { homeAway: 'home', score: '2', team: { shortDisplayName: 'Chelsea' } },
+                    { homeAway: 'away', score: '1', team: { shortDisplayName: 'Arsenal' } },
+                  ],
+                },
+              ],
+            },
+          ],
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      );
+    }
+    return new Response(JSON.stringify({ events: [] }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    });
+  };
+
+  const server = buildApp(config, { fetch: mockFetch });
+  const res = await server.inject('/api/sports/events?sport=Football');
+  assert.equal(res.statusCode, 200);
+  const body = res.json() as { events: Array<{ id: string; status: string; homeTeam: string }> };
+  assert.ok(body.events.length >= 1);
+  assert.equal(body.events[0].id, 'espn-101');
+  assert.equal(body.events[0].status, 'live');
+  assert.equal(body.events[0].homeTeam, 'Chelsea');
+  await server.close();
+});
+
+test('live-tv channels endpoint parses M3U playlists', async () => {
+  const m3u = [
+    '#EXTM3U',
+    '#EXTINF:-1 tvg-logo="https://example.com/logo.png" tvg-country="US" group-title="News",Sample News HD',
+    'https://stream.example.com/news.m3u8',
+  ].join('\n');
+
+  const mockFetch: typeof globalThis.fetch = async () =>
+    new Response(m3u, { status: 200, headers: { 'content-type': 'text/plain' } });
+
+  const server = buildApp(config, { fetch: mockFetch });
+  const res = await server.inject('/api/live-tv/channels');
+  assert.equal(res.statusCode, 200);
+  const body = res.json() as { channels: Array<{ name: string; category: string; url: string }> };
+  assert.ok(body.channels.length >= 1);
+  assert.equal(body.channels[0].name, 'Sample News HD');
+  assert.equal(body.channels[0].category, 'News');
+  assert.equal(body.channels[0].url, 'https://stream.example.com/news.m3u8');
+  await server.close();
+});

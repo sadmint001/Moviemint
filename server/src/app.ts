@@ -72,6 +72,17 @@ export function buildApp(config: ApiConfig, deps: ApiDependencies = {}): Fastify
 
   app.get('/api/health', async () => ({ ok: true, service: 'moviemint-api', playbackSources: sources.length, supabase: Boolean(config.supabaseUrl && config.supabaseServiceRoleKey) }));
 
+  app.get('/api/discover', async (request, reply) => {
+    const query = z
+      .object({
+        tab: z.string().default('All'),
+        page: z.coerce.number().int().positive().default(1),
+      })
+      .safeParse(request.query);
+    if (!query.success) return reply.code(400).send({ error: 'invalid_request' });
+    return reply.send({ tab: query.data.tab, page: query.data.page, items: [] });
+  });
+
   const playbackQuery = z.object({ type: z.enum(['movie', 'tv']), id: z.coerce.number().int().positive(), season: z.coerce.number().int().positive().optional(), episode: z.coerce.number().int().positive().optional() });
 
   app.get('/api/playback', async (request, reply) => {
@@ -480,6 +491,235 @@ export function buildApp(config: ApiConfig, deps: ApiDependencies = {}): Fastify
     }
 
     return reply.send({ options });
+  });
+
+  app.get('/api/sports/events', async (request, reply) => {
+    const query = z
+      .object({
+        sport: z.string().default('All'),
+      })
+      .safeParse(request.query);
+    if (!query.success) return reply.code(400).send({ error: 'invalid_request' });
+
+    const sport = query.data.sport;
+    const espnFeeds: Array<{ sport: string; url: string }> = [
+      { sport: 'Football', url: 'https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/scoreboard' },
+      { sport: 'Football', url: 'https://site.api.espn.com/apis/site/v2/sports/soccer/uefa.champions/scoreboard' },
+      { sport: 'Basketball', url: 'https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard' },
+      { sport: 'Cricket', url: 'https://site.api.espn.com/apis/site/v2/sports/cricket/8676/scoreboard' },
+      { sport: 'Tennis', url: 'https://site.api.espn.com/apis/site/v2/sports/tennis/atp/scoreboard' },
+      { sport: 'Motorsport', url: 'https://site.api.espn.com/apis/site/v2/sports/racing/f1/scoreboard' },
+      { sport: 'MMA', url: 'https://site.api.espn.com/apis/site/v2/sports/mma/ufc/scoreboard' },
+    ];
+
+    const selectedFeeds =
+      sport === 'All'
+        ? espnFeeds
+        : espnFeeds.filter((f) => f.sport.toLowerCase() === sport.toLowerCase());
+
+    const events: Array<{
+      id: string;
+      sport: string;
+      league: string;
+      name: string;
+      homeTeam: string;
+      awayTeam: string;
+      homeLogo: string | null;
+      awayLogo: string | null;
+      homeScore: string;
+      awayScore: string;
+      status: 'live' | 'upcoming' | 'finished';
+      statusDetail: string;
+      date: string;
+      source: 'espn' | 'thesportsdb';
+    }> = [];
+
+    await Promise.all(
+      selectedFeeds.map(async (feed) => {
+        try {
+          const controller = new AbortController();
+          const timer = setTimeout(() => controller.abort(), 4000);
+          const res = await fetchImpl(feed.url, { signal: controller.signal });
+          clearTimeout(timer);
+          if (!res.ok) return;
+          const data = (await res.json()) as {
+            leagues?: Array<{ name?: string }>;
+            events?: Array<{
+              id: string;
+              name: string;
+              date: string;
+              status?: { type?: { state?: string; shortDetail?: string } };
+              competitions?: Array<{
+                competitors?: Array<{
+                  homeAway?: string;
+                  score?: string;
+                  team?: {
+                    shortDisplayName?: string;
+                    displayName?: string;
+                    logo?: string;
+                  };
+                }>;
+              }>;
+            }>;
+          };
+          const league = data.leagues?.[0]?.name ?? feed.sport;
+          for (const ev of (data.events ?? []).slice(0, 8)) {
+            const comps = ev.competitions?.[0]?.competitors ?? [];
+            const home = comps.find((c) => c.homeAway === 'home') ?? comps[0];
+            const away = comps.find((c) => c.homeAway === 'away') ?? comps[1];
+            const state = ev.status?.type?.state ?? 'pre';
+            const status: 'live' | 'upcoming' | 'finished' =
+              state === 'in' ? 'live' : state === 'post' ? 'finished' : 'upcoming';
+            events.push({
+              id: ev.id,
+              sport: feed.sport,
+              league,
+              name: ev.name,
+              homeTeam: home?.team?.shortDisplayName ?? home?.team?.displayName ?? 'Home',
+              awayTeam: away?.team?.shortDisplayName ?? away?.team?.displayName ?? 'Away',
+              homeLogo: home?.team?.logo ?? null,
+              awayLogo: away?.team?.logo ?? null,
+              homeScore: home?.score ?? '-',
+              awayScore: away?.score ?? '-',
+              status,
+              statusDetail: ev.status?.type?.shortDetail ?? 'Scheduled',
+              date: ev.date,
+              source: 'espn',
+            });
+          }
+        } catch {
+          // Skip unavailable upstream feed
+        }
+      })
+    );
+
+    if (sport === 'All' || sport.toLowerCase() === 'football') {
+      try {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 3500);
+        const today = new Date().toISOString().slice(0, 10);
+        const tsdbRes = await fetchImpl(
+          `https://www.thesportsdb.com/api/v1/json/3/eventsday.php?d=${today}&s=Soccer`,
+          { signal: controller.signal }
+        );
+        clearTimeout(timer);
+        if (tsdbRes.ok) {
+          const tsdbData = (await tsdbRes.json()) as {
+            events?: Array<{
+              idEvent?: string;
+              strEvent?: string;
+              strLeague?: string;
+              strHomeTeam?: string;
+              strAwayTeam?: string;
+              strHomeTeamBadge?: string | null;
+              strAwayTeamBadge?: string | null;
+              intHomeScore?: string | null;
+              intAwayScore?: string | null;
+              strStatus?: string | null;
+              dateEvent?: string;
+              strTime?: string;
+            }> | null;
+          };
+          for (const ev of (tsdbData.events ?? []).slice(0, 8)) {
+            if (!ev.idEvent || events.some((e) => e.id === ev.idEvent)) continue;
+            const rawStatus = (ev.strStatus ?? '').toLowerCase();
+            const status: 'live' | 'upcoming' | 'finished' =
+              rawStatus.includes('live') || rawStatus.includes('1h') || rawStatus.includes('2h')
+                ? 'live'
+                : rawStatus.includes('ft') || rawStatus.includes('finished')
+                  ? 'finished'
+                  : 'upcoming';
+            events.push({
+              id: `tsdb-${ev.idEvent}`,
+              sport: 'Football',
+              league: ev.strLeague ?? 'Football',
+              name: ev.strEvent ?? `${ev.strHomeTeam ?? 'Home'} vs ${ev.strAwayTeam ?? 'Away'}`,
+              homeTeam: ev.strHomeTeam ?? 'Home',
+              awayTeam: ev.strAwayTeam ?? 'Away',
+              homeLogo: ev.strHomeTeamBadge ?? null,
+              awayLogo: ev.strAwayTeamBadge ?? null,
+              homeScore: ev.intHomeScore ?? '-',
+              awayScore: ev.intAwayScore ?? '-',
+              status,
+              statusDetail: ev.strStatus || 'Scheduled',
+              date: ev.dateEvent ? `${ev.dateEvent}T${ev.strTime || '00:00:00'}Z` : new Date().toISOString(),
+              source: 'thesportsdb',
+            });
+          }
+        }
+      } catch {
+        // Skip TheSportsDB on error
+      }
+    }
+
+    return reply.send({ sport, events });
+  });
+
+  app.get('/api/live-tv/channels', async (_request, reply) => {
+    const channels: Array<{
+      id: string;
+      name: string;
+      category: string;
+      country: string;
+      logo: string | null;
+      url: string;
+    }> = [];
+
+    const parseM3u = (text: string, limit: number) => {
+      const lines = text.split(/\r?\n/);
+      let current: { name: string; category: string; country: string; logo: string | null } | null = null;
+      for (const raw of lines) {
+        const line = raw.trim();
+        if (!line) continue;
+        if (line.startsWith('#EXTINF:')) {
+          const name = line.split(',').pop()?.trim() || 'Live Channel';
+          const groupMatch = line.match(/group-title="([^"]*)"/i);
+          const logoMatch = line.match(/tvg-logo="([^"]*)"/i);
+          const countryMatch = line.match(/tvg-country="([^"]*)"/i);
+          current = {
+            name,
+            category: groupMatch?.[1]?.split(';')[0]?.trim() || 'General',
+            country: countryMatch?.[1]?.trim() || 'INTL',
+            logo: logoMatch?.[1]?.trim() || null,
+          };
+        } else if (!line.startsWith('#') && /^https?:\/\//i.test(line) && current) {
+          channels.push({
+            id: `ch-${channels.length + 1}`,
+            name: current.name,
+            category: current.category,
+            country: current.country,
+            logo: current.logo,
+            url: line,
+          });
+          current = null;
+          if (channels.length >= limit) break;
+        }
+      }
+    };
+
+    for (const playlistUrl of [
+      'https://raw.githubusercontent.com/Free-TV/IPTV/master/playlist.m3u8',
+      'https://iptv-org.github.io/iptv/categories/news.m3u',
+      'https://iptv-org.github.io/iptv/categories/sports.m3u',
+      'https://iptv-org.github.io/iptv/categories/movies.m3u',
+      'https://iptv-org.github.io/iptv/index.m3u',
+    ]) {
+      if (channels.length >= 300) break;
+      try {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 4500);
+        const res = await fetchImpl(playlistUrl, { signal: controller.signal });
+        clearTimeout(timer);
+        if (res.ok) {
+          const text = await res.text();
+          parseM3u(text, 300);
+        }
+      } catch {
+        // Try next playlist source
+      }
+    }
+
+    return reply.send({ channels });
   });
 
   app.get('/api/demo/mp4', async (request, reply) => {

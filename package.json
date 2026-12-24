@@ -11,12 +11,16 @@
     "dev": "vite",
     "dev:api": "npm run dev --workspace server",
     "build": "npm run typecheck && vite build",
+    "build:tv": "VITE_API_URL=http://137.184.168.242.nip.io npm run build && npx cap sync android",
+    "tv:sync": "npm run build && npx cap sync android",
     "build:api": "npm run build --workspace server",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit && npm run typecheck --workspace server",
     "test:api": "npm run test --workspace server"
   },
   "dependencies": {
+    "@capacitor/android": "^9.2.1",
+    "@capacitor/core": "^9.2.1",
     "@supabase/supabase-js": "^2.121.0",
     "hls.js": "^1.7.5",
     "lucide-react": "^1.96.0",
@@ -25,6 +29,7 @@
     "react-router-dom": "^7.18.8"
   },
   "devDependencies": {
+    "@capacitor/cli": "^8.7.2",
     "@tailwindcss/vite": "^4.3.5",
     "@types/react": "^19.2.0",
     "@types/react-dom": "^19.2.0",

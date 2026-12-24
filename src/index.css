@@ -87,9 +87,11 @@
     -webkit-text-size-adjust: 100%;
     scroll-behavior: smooth;
     color-scheme: dark;
+    overflow-x: clip;
   }
 
   body {
+    overflow-x: clip;
     min-height: 100vh;
     background-color: var(--color-ink-900);
     background-image:
@@ -108,8 +110,9 @@
   }
 
   :focus-visible {
-    outline: 2px solid var(--color-mint-500);
-    outline-offset: 2px;
+    outline: 3px solid var(--color-mint-400);
+    outline-offset: 3px;
+    box-shadow: 0 0 0 6px rgba(63, 230, 165, 0.22);
   }
 
   * {

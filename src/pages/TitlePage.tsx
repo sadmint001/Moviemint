@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { Calendar, Clock, Film, Play, Share2, Star, X } from 'lucide-react';
+import { Calendar, Clock, Download, Film, Play, Share2, Star, X } from 'lucide-react';
 import type { Episode, MediaType, Title } from '../types';
 import { getEpisodes, getSimilar, getTitle } from '../lib/catalog';
 import { fetchOmdbRatings, type OmdbRatingData } from '../lib/integrations';
@@ -10,6 +10,8 @@ import { useWatchlist } from '../context/WatchlistContext';
 import { useToast } from '../context/ToastContext';
 import { Poster } from '../components/media/Poster';
 import { ContentRow } from '../components/media/ContentRow';
+import { TitleSocialSection } from '../components/media/TitleSocialSection';
+import { DownloadPanel } from '../components/watch/DownloadPanel';
 import { Badge } from '../components/ui/Badge';
 import { Button, buttonStyles } from '../components/ui/Button';
 import { EmptyState } from '../components/ui/EmptyState';
@@ -26,6 +28,8 @@ export default function TitlePage() {
   const [omdb, setOmdb] = useState<OmdbRatingData | null>(null);
   const [loading, setLoading] = useState(true);
   const [trailerOpen, setTrailerOpen] = useState(false);
+  const [downloadOpen, setDownloadOpen] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false);
   const { has, toggle } = useWatchlist();
   const { toast } = useToast();
   usePageTitle(title?.title);
@@ -98,9 +102,20 @@ export default function TitlePage() {
               <p className="mt-5 max-w-2xl text-sm leading-relaxed text-fog-300 sm:text-base">{title.overview}</p>
               <div className="mt-6 flex flex-wrap gap-2.5">
                 <Link to={watchHref(title.type, title.id, 1, 1)} className={buttonStyles('primary', 'lg')}><Play className="h-5 w-5 fill-current" />{title.type === 'tv' ? 'Play S1 E1' : 'Play movie'}</Link>
+                <Button variant="secondary" size="lg" onClick={() => setDownloadOpen(true)}><Download className="h-5 w-5" />Download</Button>
                 <Button variant="secondary" size="lg" onClick={() => void toggle({ type: title.type, id: title.id, title: title.title, posterUrl: title.posterUrl, year: title.year, rating: title.rating })}>{inList ? 'In My List' : 'My List'}</Button>
                 {title.trailerKey ? <Button variant="secondary" size="lg" onClick={() => setTrailerOpen(true)}>Trailer</Button> : null}
-                <Button variant="secondary" size="icon" onClick={share} aria-label="Share"><Share2 className="h-5 w-5" /></Button>
+                <div className="relative">
+                  <Button variant="secondary" size="icon" onClick={() => setShareOpen((v) => !v)} aria-label="Share"><Share2 className="h-5 w-5" /></Button>
+                  {shareOpen ? (
+                    <div className="absolute left-0 top-12 z-30 flex min-w-[160px] flex-col gap-1 rounded-xl bg-ink-900 p-2 shadow-xl ring-1 ring-white/10">
+                      <button type="button" onClick={() => { void share(); setShareOpen(false); }} className="rounded-lg px-3 py-1.5 text-left text-xs text-fog-200 hover:bg-white/10">Copy link</button>
+                      <a href={`https://twitter.com/intent/tweet?text=${encodeURIComponent(title.title)}&url=${encodeURIComponent(window.location.href)}`} target="_blank" rel="noreferrer" className="rounded-lg px-3 py-1.5 text-xs text-fog-200 hover:bg-white/10">Share on X</a>
+                      <a href={`https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(window.location.href)}`} target="_blank" rel="noreferrer" className="rounded-lg px-3 py-1.5 text-xs text-fog-200 hover:bg-white/10">Facebook</a>
+                      <a href={`https://wa.me/?text=${encodeURIComponent(`${title.title} ${window.location.href}`)}`} target="_blank" rel="noreferrer" className="rounded-lg px-3 py-1.5 text-xs text-fog-200 hover:bg-white/10">WhatsApp</a>
+                    </div>
+                  ) : null}
+                </div>
               </div>
             </div>
           </div>
@@ -114,10 +129,43 @@ export default function TitlePage() {
 
         {title.type === 'tv' ? <section><h2 className="mb-4 font-display text-xl font-semibold text-white">Episodes</h2><div className="hide-scrollbar flex gap-2 overflow-x-auto pb-2">{seasons.map((season) => <button key={season.seasonNumber} type="button" onClick={() => setSelectedSeason(season.seasonNumber)} className={cn('shrink-0 rounded-full px-4 py-2 text-sm font-semibold', selectedSeason === season.seasonNumber ? 'bg-mint-500 text-ink-950' : 'bg-white/[0.06] text-fog-300 hover:text-white')}>{season.name}</button>)}</div><div className="mt-4 space-y-3">{episodes.map((episode) => <Link key={episode.id} to={`/watch/tv/${title.id}?s=${episode.season}&e=${episode.episode}`} className="group grid gap-3 rounded-2xl bg-white/[0.03] p-3 ring-1 ring-white/[0.06] transition hover:ring-mint-500/40 sm:grid-cols-[180px_1fr]"><div className="relative aspect-video overflow-hidden rounded-xl bg-gradient-to-br from-mint-700/60 to-ink-800">{episode.stillUrl ? <img src={episode.stillUrl} alt="" className="h-full w-full object-cover" /> : null}<span className="absolute bottom-2 left-2 grid h-8 w-8 place-items-center rounded-full bg-ink-950/80 text-xs font-bold text-mint-300">{episode.episode}</span></div><div className="min-w-0 py-1"><div className="flex items-start justify-between gap-3"><h3 className="font-display font-semibold text-fog-100 group-hover:text-mint-300">{episode.episode}. {episode.name}</h3><span className="shrink-0 text-xs text-fog-500">{episode.runtime ? formatRuntime(episode.runtime) : ''}</span></div>{episode.airDate ? <p className="mt-1 text-xs text-fog-500">{formatDate(episode.airDate)}</p> : null}<p className="mt-2 line-clamp-2 text-sm leading-relaxed text-fog-400">{episode.overview}</p></div></Link>)}</div></section> : null}
 
+        <TitleSocialSection type={title.type} id={title.id} title={title.title} />
+
         <ContentRow heading="More like this" items={similar} />
       </div>
 
       {trailerOpen && title.trailerKey ? <div role="dialog" aria-modal="true" aria-label="Trailer" onMouseDown={(event) => { if (event.target === event.currentTarget) setTrailerOpen(false); }} className="fixed inset-0 z-[80] grid place-items-center bg-black/85 p-4 backdrop-blur-md"><div className="relative w-full max-w-5xl"><button type="button" onClick={() => setTrailerOpen(false)} aria-label="Close trailer" className="absolute -top-12 right-0 grid h-10 w-10 place-items-center rounded-full bg-white/10 text-white hover:bg-white/20"><X className="h-5 w-5" /></button><div className="aspect-video overflow-hidden rounded-2xl bg-black ring-1 ring-white/10"><iframe title={`${title.title} trailer`} src={`https://www.youtube-nocookie.com/embed/${title.trailerKey}?autoplay=1&rel=0`} className="h-full w-full" allow="autoplay; encrypted-media; picture-in-picture" allowFullScreen /></div></div></div> : null}
+
+      {downloadOpen ? (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Download options"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) setDownloadOpen(false);
+          }}
+          className="fixed inset-0 z-[80] flex items-center justify-center overflow-y-auto bg-black/85 p-4 backdrop-blur-md"
+        >
+          <div className="relative w-full max-w-3xl rounded-2xl bg-ink-900 p-5 ring-1 ring-white/10">
+            <button
+              type="button"
+              onClick={() => setDownloadOpen(false)}
+              aria-label="Close download modal"
+              className="absolute right-4 top-4 grid h-9 w-9 place-items-center rounded-full bg-white/10 text-white hover:bg-white/20"
+            >
+              <X className="h-4 w-4" />
+            </button>
+            <DownloadPanel
+              type={title.type}
+              tmdbId={title.id}
+              imdbId={title.imdbId}
+              title={title.title}
+              season={title.type === 'tv' ? selectedSeason : undefined}
+              episode={title.type === 'tv' ? 1 : undefined}
+            />
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }

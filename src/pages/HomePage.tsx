@@ -9,6 +9,7 @@ import { useAuth } from '../context/AuthContext';
 import { Hero } from '../components/media/Hero';
 import { ContentRow } from '../components/media/ContentRow';
 import { ContinueWatchingRow } from '../components/media/ContinueWatchingRow';
+import { TopTenRow } from '../components/media/TopTenRow';
 import { buttonStyles } from '../components/ui/Button';
 
 const EMPTY: HomeData = {
@@ -77,24 +78,32 @@ export default function HomePage() {
           loading={loading}
         />
 
+        <TopTenRow items={data.trending} loading={loading} />
+
         <section aria-label="Browse by genre">
-          <div className="mb-3.5 flex items-center gap-2.5 px-1">
-            <span aria-hidden className="h-4 w-1 rounded-full bg-mint-500" />
-            <h2 className="font-display text-lg font-semibold tracking-tight text-fog-50 sm:text-xl">
-              Explore by genre
-            </h2>
+          <div className="mb-3.5 flex items-center justify-between gap-2.5 px-1">
+            <div className="flex items-center gap-2.5">
+              <span aria-hidden className="h-4 w-1 rounded-full bg-mint-500" />
+              <h2 className="font-display text-lg font-semibold tracking-tight text-fog-50 sm:text-xl">
+                Explore by genre
+              </h2>
+            </div>
+            <Link to="/categories" className="text-xs font-semibold text-mint-400 hover:text-mint-300">
+              All categories →
+            </Link>
           </div>
-          <div className="flex flex-wrap gap-2">
+          <nav className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6">
             {genres.map((genre) => (
               <Link
                 key={genre}
-                to={`/browse?genre=${encodeURIComponent(genre)}`}
-                className="rounded-full border border-white/[0.08] bg-white/[0.03] px-4 py-2 text-sm font-medium text-fog-300 transition-all duration-200 hover:-translate-y-0.5 hover:border-mint-500/40 hover:bg-mint-500/[0.08] hover:text-mint-200"
+                data-tab={genre}
+                to={`/categories?tab=${encodeURIComponent(genre)}`}
+                className="nf-genre-tile rounded-xl border border-white/[0.08] bg-white/[0.03] px-4 py-3 text-sm font-medium text-fog-200 transition-all duration-200 hover:-translate-y-0.5 hover:border-mint-500/40 hover:bg-mint-500/[0.08] hover:text-mint-200"
               >
                 {genre}
               </Link>
             ))}
-          </div>
+          </nav>
         </section>
 
         <ContentRow

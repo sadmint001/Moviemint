@@ -1,5 +1,8 @@
 import type { MediaType } from '../types';
 import { env } from './env';
+import { supabase } from './supabase';
+
+export type DownloadQuality = 'All' | '1080p' | '720p' | '480p';
 
 export interface TorrentResult {
   id: string;
@@ -26,6 +29,62 @@ export interface PreparedTorrentJob {
   downloadUrl: string;
 }
 
+export interface AuraDownloadContext {
+  aura_device_id: string;
+  aura_session_id: string;
+  aura_geo_context: string;
+}
+
+export function getAuraDownloadContext(): AuraDownloadContext {
+  let deviceId = 'web-device';
+  let sessionId = 'web-session';
+  if (typeof window !== 'undefined') {
+    deviceId = localStorage.getItem('aura_device_id') ?? '';
+    if (!deviceId) {
+      deviceId = crypto.randomUUID?.() ?? `dev-${Date.now()}`;
+      localStorage.setItem('aura_device_id', deviceId);
+    }
+    sessionId = sessionStorage.getItem('aura_session_id') ?? '';
+    if (!sessionId) {
+      sessionId = crypto.randomUUID?.() ?? `sess-${Date.now()}`;
+      sessionStorage.setItem('aura_session_id', sessionId);
+    }
+  }
+  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+  const lang = typeof navigator !== 'undefined' ? navigator.language : 'en-US';
+  return {
+    aura_device_id: deviceId,
+    aura_session_id: sessionId,
+    aura_geo_context: `${lang};${tz}`,
+  };
+}
+
+export function matchesDownloadQuality(name: string, quality: DownloadQuality): boolean {
+  if (quality === 'All') return true;
+  const lower = name.toLowerCase();
+  if (quality === '1080p') return /1080p|fullhd|fhd/.test(lower);
+  if (quality === '720p') return /720p|\bhd\b/.test(lower);
+  if (quality === '480p') return /480p|sd|webrip/.test(lower);
+  return true;
+}
+
+export async function getSignedStorageDownloadUrl(
+  type: MediaType,
+  tmdbId: number
+): Promise<string | null> {
+  if (!supabase) return null;
+  try {
+    const path = `${type}/${tmdbId}/master.m3u8`;
+    const { data, error } = await supabase.storage
+      .from('media')
+      .createSignedUrl(path, 3600);
+    if (error || !data?.signedUrl) return null;
+    return data.signedUrl;
+  } catch {
+    return null;
+  }
+}
+
 export async function searchTorrentio(params: {
   type: MediaType;
   tmdbId: number;
@@ -34,9 +93,13 @@ export async function searchTorrentio(params: {
   season?: number;
   episode?: number;
 }): Promise<TorrentResult[]> {
+  const ctx = getAuraDownloadContext();
   const qs = new URLSearchParams({
     type: params.type,
     id: String(params.tmdbId),
+    aura_device_id: ctx.aura_device_id,
+    aura_session_id: ctx.aura_session_id,
+    aura_geo_context: ctx.aura_geo_context,
   });
   if (params.imdbId) qs.set('imdbId', params.imdbId);
   if (params.type === 'tv') {
@@ -44,7 +107,6 @@ export async function searchTorrentio(params: {
     qs.set('episode', String(params.episode ?? 1));
   }
 
-  // Try backend /api/download/options first, then direct Torrentio index.
   try {
     const res = await fetch(`${env.apiUrl}/api/download/options?${qs.toString()}`);
     if (res.ok) {
@@ -96,9 +158,15 @@ export async function resolveTeraBoxLink(url: string): Promise<{
   title?: string;
   candidates: ScrapeCandidate[];
 }> {
+  const ctx = getAuraDownloadContext();
   const response = await fetch(`${env.apiUrl}/api/scrape/resolve`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Aura-Device-Id': ctx.aura_device_id,
+      'X-Aura-Session-Id': ctx.aura_session_id,
+      'X-Aura-Geo-Context': ctx.aura_geo_context,
+    },
     body: JSON.stringify({ url }),
   });
   const data = (await response.json().catch(() => ({}))) as {
@@ -122,9 +190,15 @@ export async function prepareBackendStream(params: {
   teraBoxUrl?: string;
   scrapeUrl?: string;
 }): Promise<PreparedTorrentJob> {
+  const ctx = getAuraDownloadContext();
   const response = await fetch(`${env.apiUrl}/api/torrent/prepare`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Aura-Device-Id': ctx.aura_device_id,
+      'X-Aura-Session-Id': ctx.aura_session_id,
+      'X-Aura-Geo-Context': ctx.aura_geo_context,
+    },
     body: JSON.stringify(params),
   });
   const data = (await response.json().catch(() => ({}))) as PreparedTorrentJob & {
